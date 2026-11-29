@@ -88,6 +88,127 @@ const mockRoam = async (page) => {
 }
 
 test.describe('victoraurelio.com', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.route('**/*', (route) => {
+      const url = new URL(route.request().url())
+      if (url.hostname === 'fonts.googleapis.com')
+        return route.fulfill({ contentType: 'text/css', body: '' })
+      return ['127.0.0.1', 'localhost'].includes(url.hostname)
+        ? route.continue()
+        : route.abort()
+    })
+  })
+
+  for (const locale of ['pt', 'en']) {
+    test(`mantém foco ao abrir, fechar e seguir a navegação (${locale})`, async ({
+      page
+    }) => {
+      await enableConsentByDefault(page)
+      await page.addInitScript((value) => {
+        localStorage.setItem('preferredLocale', value)
+      }, locale)
+      for (const width of [320, 390, 768, 1440]) {
+        await page.setViewportSize({ width, height: 900 })
+        await page.goto('/')
+        const navigation = page.getByRole('navigation', {
+          name: locale === 'pt' ? 'Navegação principal' : 'Main navigation'
+        })
+        const toggle = page.locator('.menu-toggle')
+        if (width < 800) {
+          await toggle.focus()
+          await page.keyboard.press('Enter')
+          await expect(navigation.getByRole('link').first()).toBeFocused()
+          await page.keyboard.press('Tab')
+          await expect(navigation.getByRole('link').nth(1)).toBeFocused()
+          await page.keyboard.press('Escape')
+          await expect(toggle).toBeFocused()
+          await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+          await page.keyboard.press('Enter')
+          for (let i = 0; i < 8; i += 1) await page.keyboard.press('Tab')
+          await expect(page.locator('.hero-actions .button')).toBeFocused()
+          await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+          await toggle.focus()
+          await page.keyboard.press('Enter')
+          for (let i = 0; i < 4; i += 1) await page.keyboard.press('Tab')
+        } else {
+          await page.locator('.header-contact').focus()
+        }
+        await page.keyboard.press('Enter')
+        await expect(page).toHaveURL(`${BASE_URL}/contact`)
+        await expect(page.locator('#main-content')).toBeFocused()
+        if (width < 800) {
+          await toggle.focus()
+          await page.keyboard.press('Enter')
+        }
+        const projects = navigation.getByRole('link').nth(3)
+        await projects.focus()
+        await page.keyboard.press('Enter')
+        await expect(page.locator('#projects')).toBeFocused()
+        await expect(page).toHaveURL(`${BASE_URL}/#projects`)
+        if (width < 800) {
+          await toggle.focus()
+          await page.keyboard.press('Enter')
+        }
+        await projects.focus()
+        await page.keyboard.press('Enter')
+        await expect(page.locator('#projects')).toBeFocused()
+      }
+    })
+
+    test(`mantém foco na agenda e devolve à duração escolhida (${locale})`, async ({
+      page
+    }) => {
+      await enableConsentByDefault(page)
+      await page.addInitScript((value) => {
+        localStorage.setItem('preferredLocale', value)
+      }, locale)
+      await page.route('**/ro.am/lobbylinks/embed.js', (route) =>
+        route.fulfill({
+          status: 200,
+          contentType: 'application/javascript',
+          body: `window.Roam = { initLobbyEmbed: ({parentElement, onSizeChange}) => {
+            const slot = document.createElement('button');
+            slot.textContent = 'Mock 10:00';
+            parentElement.appendChild(slot);
+            onSizeChange(390, 360);
+          }};`
+        })
+      )
+      for (const width of [320, 390, 768, 1440]) {
+        await page.setViewportSize({ width, height: 700 })
+        await page.goto('/calendar')
+        const duration = page.getByRole('button', {
+          name: locale === 'pt' ? '1 hora' : '1 hour',
+          exact: true
+        })
+        await duration.focus()
+        await page.keyboard.press('Enter')
+        const heading = page.locator('.calendar-panel-heading h2')
+        await expect(heading).toBeFocused()
+        await expect(
+          page.getByRole('button', { name: 'Mock 10:00' })
+        ).toBeVisible()
+        const bounds = await heading.boundingBox()
+        expect(bounds.y).toBeGreaterThanOrEqual(73)
+        expect(bounds.y + bounds.height).toBeLessThanOrEqual(700)
+        await page.keyboard.press('Tab')
+        await expect(
+          page.getByRole('button', {
+            name: locale === 'pt' ? 'Trocar duração' : 'Change meeting length'
+          })
+        ).toBeFocused()
+        await page.keyboard.press('Tab')
+        await expect(
+          page.getByRole('button', { name: 'Mock 10:00' })
+        ).toBeFocused()
+        await page.keyboard.press('Shift+Tab')
+        await page.keyboard.press('Enter')
+        await expect(duration).toBeFocused()
+        await expect(page.locator('.calendar-panel')).toHaveCount(0)
+      }
+    })
+  }
+
   test('carrega a home, alterna idioma e não registra erro de runtime', async ({
     page
   }) => {
@@ -114,6 +235,49 @@ test.describe('victoraurelio.com', () => {
     await expect(page).toHaveTitle(
       'Victor Aurélio | Chief of AI at Extreme Group'
     )
+    for (const locale of ['en', 'pt', 'en']) {
+      await page
+        .getByRole('button', {
+          name: locale === 'pt' ? 'Português' : 'English',
+          exact: true
+        })
+        .click()
+      const title =
+        locale === 'pt'
+          ? 'Victor Aurélio | Chief of AI no Extreme Group'
+          : 'Victor Aurélio | Chief of AI at Extreme Group'
+      const description =
+        locale === 'pt' ? /inteligência artificial/ : /artificial intelligence/
+      await expect(page).toHaveTitle(title)
+      await expect(page.locator('html')).toHaveAttribute(
+        'lang',
+        locale === 'pt' ? 'pt-BR' : 'en'
+      )
+      for (const key of [
+        'description',
+        'keywords',
+        'og:title',
+        'og:description',
+        'og:locale',
+        'twitter:title',
+        'twitter:description'
+      ]) {
+        const meta = page.locator(
+          `meta[name="${key}"], meta[property="${key}"]`
+        )
+        await expect(meta).toHaveCount(1)
+        await expect(meta).toHaveAttribute(
+          'content',
+          key.endsWith('title')
+            ? title
+            : key === 'og:locale'
+            ? locale === 'pt'
+              ? 'pt_BR'
+              : 'en_US'
+            : description
+        )
+      }
+    }
     await page.reload()
     await expect(page.locator('html')).toHaveAttribute('lang', newLocale)
     await expect(scheduleLink).not.toHaveText(currentScheduleLabel)

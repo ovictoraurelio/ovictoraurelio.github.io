@@ -16,6 +16,16 @@ import { trackPageView } from './services/tracking'
 
 export default {
   components: { SiteHeader, Footer, CookieConsent },
+  watch: {
+    async '$route.fullPath'() {
+      await this.$nextTick()
+      const target =
+        document.getElementById(this.$route.hash.slice(1)) ||
+        document.getElementById('main-content')
+      target.setAttribute('tabindex', '-1')
+      target.focus({ preventScroll: true })
+    }
+  },
   mounted() {
     trackPageView(this.$route)
   }

@@ -13,6 +13,7 @@
         <p class="calendar-step">01 / {{ $t('ui.calendar.step') }}</p>
         <button
           v-for="link in roamLinks"
+          :id="link.id"
           :key="link.id"
           class="duration-button"
           :class="{ 'is-selected': selectedLink?.id === link.id }"
@@ -34,14 +35,14 @@
       </div>
       <div v-if="selectedLink" class="calendar-panel">
         <div class="calendar-panel-heading">
-          <h2>
+          <h2 ref="bookingHeading" tabindex="-1">
             {{ $t(selectedLink ? selectedLink.label : 'ui.calendar.select') }}
           </h2>
           <button
             v-if="selectedLink"
             class="text-link"
             type="button"
-            @click="resetSelection">
+            @click="changeDuration">
             {{ $t('ui.calendar.change') }}<AppIcon name="close" />
           </button>
         </div>
@@ -152,6 +153,12 @@ export default {
     this.resetSelection()
   },
   methods: {
+    async changeDuration() {
+      const selectedId = this.selectedLink?.id
+      this.resetSelection()
+      await this.$nextTick()
+      document.getElementById(selectedId)?.focus()
+    },
     resetSelection() {
       this.selectionVersion += 1
       clearTimeout(this.embedTimeout)
@@ -168,6 +175,10 @@ export default {
       this.selectedLink = link
       this.status = 'loading'
       const version = this.selectionVersion
+      await this.$nextTick()
+      if (version !== this.selectionVersion) return
+      this.$refs.bookingHeading.focus({ preventScroll: true })
+      this.$refs.bookingHeading.scrollIntoView({ block: 'nearest' })
       const loaded = await loadRoamScript()
       if (version !== this.selectionVersion) return
       if (!loaded) {

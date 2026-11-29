@@ -1190,6 +1190,7 @@ summary::-webkit-details-marker {
 .calendar-panel-heading h2 {
   font-size: 17px;
   letter-spacing: -0.02em;
+  scroll-margin-block: 96px 24px;
 }
 .calendar-panel-heading .text-link {
   font-size: 11px;

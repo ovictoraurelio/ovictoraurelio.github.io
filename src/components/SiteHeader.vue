@@ -1,5 +1,8 @@
 <template>
-  <header class="site-header" @keydown.esc="menuOpen = false">
+  <header
+    class="site-header"
+    @keydown.esc="closeMenu"
+    @focusout="closeMenuOnExit">
     <div class="site-shell header-inner">
       <RouterLink class="brand" to="/" @click="menuOpen = false">
         <span class="brand-mark" aria-hidden="true">va<span>.</span></span>
@@ -7,6 +10,7 @@
       </RouterLink>
       <nav
         id="site-navigation"
+        ref="navigation"
         class="main-nav"
         :class="{ 'is-open': menuOpen }"
         :aria-label="$t('ui.nav.label')">
@@ -14,7 +18,7 @@
           v-for="link in links"
           :key="link.id"
           :to="'/#' + link.id"
-          @click="menuOpen = false"
+          @click="selectSection(link.id)"
           >{{ $t(link.label) }}</RouterLink
         >
         <RouterLink
@@ -50,12 +54,13 @@
           >{{ $t('ui.nav.contact') }}<AppIcon name="external"
         /></RouterLink>
         <button
+          ref="menuToggle"
           class="menu-toggle"
           type="button"
           :aria-label="$t(menuOpen ? 'ui.nav.close' : 'ui.nav.open')"
           :aria-expanded="menuOpen"
           aria-controls="site-navigation"
-          @click="menuOpen = !menuOpen">
+          @click="toggleMenu">
           <AppIcon :name="menuOpen ? 'close' : 'menu'" />
         </button>
       </div>
@@ -83,6 +88,31 @@ export default {
     }
   },
   methods: {
+    async selectSection(id) {
+      this.menuOpen = false
+      await this.$nextTick()
+      if (this.$route.path === '/' && this.$route.hash === '#' + id) {
+        const target = document.getElementById(id)
+        target?.setAttribute('tabindex', '-1')
+        target?.focus({ preventScroll: true })
+      }
+    },
+    async toggleMenu() {
+      this.menuOpen = !this.menuOpen
+      if (this.menuOpen) {
+        await this.$nextTick()
+        this.$refs.navigation.querySelector('a')?.focus()
+      }
+    },
+    closeMenu() {
+      if (!this.menuOpen) return
+      this.menuOpen = false
+      this.$refs.menuToggle.focus()
+    },
+    closeMenuOnExit(event) {
+      if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget))
+        this.menuOpen = false
+    },
     setLanguage(locale) {
       this.$i18n.locale = locale
       try {
