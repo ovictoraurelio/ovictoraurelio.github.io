@@ -154,77 +154,77 @@ export default {
         img: 'nutricaototal.png',
         date: '',
         content:
-          '<p><strong>I was the founder and CTO of Septo Mobile</strong>, a startup where I built several apps that together surpassed 4 million downloads.</p><p>Nutrição Total é um sistema que visa facilitar a vida do discente e do setor de nutrição facilitando o agendamento diário nas refeições via web e mobile. Permite também a agilização na fila, Interação do discente no processo de escolha do cardápio por meio de feedbacks e de um sistema de coleta de dados que permite que o setor nutritivo saiba diretamente do discente suas preferências seus gostos e o que não é bem aceito, diminuindo assim o desperdício de alimentos.</p>'
+          '<p><strong>I was the founder and CTO of Septo Mobile</strong>, a startup where I built several apps that together surpassed 4 million downloads.</p><p>Nutrição Total is a system that aims to make life easier for students and the nutrition department by simplifying daily meal reservations on the web and mobile. It also helps queues move faster and involves students in choosing the menu through feedback and a data collection system that gives the nutrition department direct insight into students\' preferences, tastes and dislikes, reducing food waste.</p>'
       },
       {
         title: 'Energia Consumida',
         url: 'http://victoraurelio.com/demonstracao/energiaconsumida',
         subtitle:
-          'Projeto construído como trabalho de mestrado do Professor Mestrando Gregor Gama de Carvalho',
+          'Project developed for the master\'s work of Gregor Gama de Carvalho, a professor and master\'s student',
         img: 'energiaconsumida.png',
         date: '',
         content:
-          '<p>A Medição do Consumo de Energia Elétrica é realizada mensalmente, afim de realizar a tarifação de cada consumidor. Um Sistema Online específico permite ao usuário acompanhar o comportamento da construção da conta de energia, possibilitando a identificação de quais os horários no dia e semana, em que o consumo elétrico é maior ou menor.</p><p>Atualmente existem Medidores Eletrônicos que permitem monitorar, armazenar e controlar os dados de consumo. Nesse trabalho, os dados são coletados e transmitidos por um Microcontrolador. Ele está instalado no principal quadro elétrico que energiza o estabelecimento ou residência, sendo conectados 03 sensores específicos aos principais cabos de alimentação elétrica, coletando em tempo real, os valores de corrente elétrica que passam por esses cabos.</p><p>A inovação deste trabalho é o desenvolvimento de uma Rede Neural Artificial, no Software MATLAB O algoritmo é capaz de prever o consumo mensal de energia, desde que seja informado apenas os 03 valores de corrente elétrica que energizam o estabelecimento. A Rede Neural Artificial é utilizada para a modelagem de problemas não lineares, onde equações não conseguem descrever o comportamento do sistema estudado.</p>'
+          '<p>Electricity consumption is measured monthly to bill each customer. A dedicated online system lets users track how their electricity bill accumulates and identify the times of day and week when electricity consumption is higher or lower.</p><p>Electronic meters currently allow consumption data to be monitored, stored and controlled. In this work, data is collected and transmitted by a microcontroller. It is installed in the main electrical panel that supplies the establishment or residence, with 03 dedicated sensors connected to the main power cables to collect real-time readings of the electrical current flowing through them.</p><p>The innovation in this work is the development of an artificial neural network in MATLAB. The algorithm can predict monthly energy consumption using only the 03 electrical current values supplying the establishment. The artificial neural network is used to model nonlinear problems in which equations cannot describe the behavior of the system under study.</p>'
       },
       {
         title: 'Indica filme',
         url: 'http://filme.thik.co',
         subtitle:
-          'Um web site que te recomenda um filme novo a cada clique do mouse',
+          'A website that recommends a new film with every mouse click',
         img: 'filme.png',
         date: '',
         content:
-          'Um web site que te recomenda um filme novo a cada clique do mouse.'
+          'A website that recommends a new film with every mouse click.'
       },
       {
         title: '+Sangue',
         url: 'https://play.google.com/store/apps/details?id=maissangue.ifal.edu.br',
         subtitle:
-          'Aplicativo que possibilita agendar doações nos Hemocentros de Alagoas (Hemoal em Maceió e Hemoar Arapiraca)',
+          'An app for scheduling donations at blood centers in Alagoas (Hemoal in Maceió and Hemoar Arapiraca)',
         img: 'maissangue.png',
         date: '',
         content:
-          'Aplicativo android desenvolvido em linguagem nativa (java) com web service ruby on rails, disponível na Google Play. Através do aplicativo o cidadão pode ser notificado de novas campanhas, campanhas de baixa no estoque de sangue e compartilhar nas mídias sociais. Equipe: Nywton, Ernande e Victor.'
+          'An Android app developed natively in Java, with a Ruby on Rails web service, available on Google Play. Through the app, people can receive notifications about new campaigns and campaigns for low blood stocks, and share them on social media. Team: Nywton, Ernande and Victor.'
       },
       {
         title: 'Neural Network JS',
         url: 'https://github.com/ovictoraurelio/neuralnetworkjs',
         subtitle:
-          'Projeto contruído para simular o método FeedForward de uma rede neural artificial em javascript.',
+          'A project built to simulate the FeedForward method of an artificial neural network in JavaScript.',
         img: 'github.png',
         date: '',
         content:
-          'Este projeto é open-source e livre atualmente esta disponível no github.'
+          'This project is free and open source, and is currently available on GitHub.'
       },
       {
         title: 'Ouvido Absoluto',
         url: 'https://play.google.com/store/apps/details?id=br.com.septo.ouvidoabsoluto',
         subtitle:
-          'Jogo de música voltado para os amantes da música, iniciantes e profissionais.',
+          'A music game for music lovers, beginners and professionals.',
         img: 'ouvidoabsoluto.png',
         date: '',
         content:
-          'Aplicativo android desenvolvido em html/css com javascript utilizando os frameworks: Bootstrap e Cordova.'
+          'An Android app developed in HTML/CSS with JavaScript using the Bootstrap and Cordova frameworks.'
       },
       {
         title: 'Boutique App',
         url: 'http://victoraurelio.com/boutique',
         subtitle:
-          'Projeto construido para ajudar a compartilhar e organizar objetos pessoais',
+          'A project built to help people share and organize personal belongings',
         img: 'boutique.png',
         date: '',
         content:
-          '<p>Em breve mais informações estarão disponíveis sobre este projeto, atualmente ele está aguardando definições quanto ao seu modelo.</p>'
+          '<p>More information about this project will be available soon. It is currently awaiting decisions about its model.</p>'
       },
       {
         title: 'Boletim Ifal - Paralelo',
         url: 'http://victoraurelio.com/boletim',
         subtitle:
-          'Versão não oficial do boletim do IFAL, para melhor visualizar as informações do mesmo',
+          'An unofficial version of the IFAL grade report, designed to make its information easier to view',
         img: 'boletim.png',
         date: '',
         content:
-          '<p>Website paralelo para visualizar as notas do boletim do IFAL, em breve serão implementados recursos que irão fazer você jamais querer usar o antigo website.</p>'
+          '<p>An alternative website for viewing grades from IFAL\'s grade report. Upcoming features will make you never want to use the old website again.</p>'
       },
       {
         title: 'ApiObject',
@@ -233,7 +233,7 @@ export default {
         img: 'github.png',
         date: '',
         content:
-          'A tiny javascript framework. Focused to make more simple work with javascript, json e ajax. I have developed this project before VueJS, Angular and React as we know.'
+          'A tiny javascript framework. Focused to make more simple work with javascript, json and ajax. I have developed this project before VueJS, Angular and React as we know.'
       },
       {
         title: 'Find my CEP',
