@@ -8,6 +8,7 @@ export default {
   language: 'language',
   back: 'Back to Home',
   contact: {
+    pageTitle: () => 'Contact | Victor Aurélio',
     title: 'Contact Me',
     form: {
       name: 'Name',

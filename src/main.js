@@ -11,6 +11,7 @@ import en from './locales/en'
 import pt from './locales/pt'
 import { isMobile } from './utils'
 import routes from './router/routes'
+import Contact from './views/Contact.vue'
 import trackingPlugin from './plugins/tracking'
 
 const DEFAULT_LOCALE = 'pt'
@@ -118,7 +119,7 @@ export const createApp = ViteSSG(
       return to.hash ? { el: to.hash, top: 110 } : { top: 0 }
     }
   },
-  ({ app, head }) => {
+  ({ app, head, router }) => {
     app.use(trackingPlugin)
 
     const i18n = createI18n({
@@ -150,15 +151,21 @@ export const createApp = ViteSSG(
     const localizedHead = ref({})
     head.addHeadObjs(localizedHead)
 
-    const updateMetaTags = (localeValue) => {
+    const updateMetaTags = (localeValue, route) => {
       const config = getLocaleMeta(localeValue)
 
       if (!config) {
         return
       }
 
+      const contactTitle = route.matched.some(
+        (record) => record.components.default === Contact
+      )
+        ? i18n.global.t('contact.pageTitle')
+        : null
+
       localizedHead.value = {
-        title: config.ogTitle,
+        title: contactTitle || config.ogTitle,
         htmlAttrs: {
           lang: config.htmlLang
         },
@@ -173,7 +180,7 @@ export const createApp = ViteSSG(
           },
           {
             property: 'og:title',
-            content: config.ogTitle
+            content: contactTitle || config.ogTitle
           },
           {
             property: 'og:description',
@@ -185,7 +192,7 @@ export const createApp = ViteSSG(
           },
           {
             name: 'twitter:title',
-            content: config.twitterTitle
+            content: contactTitle || config.twitterTitle
           },
           {
             name: 'twitter:description',
@@ -197,9 +204,9 @@ export const createApp = ViteSSG(
     }
 
     watch(
-      () => getI18nLocale(i18n),
-      (locale) => {
-        updateMetaTags(locale)
+      [() => getI18nLocale(i18n), () => router.currentRoute.value],
+      ([locale, route]) => {
+        updateMetaTags(locale, route)
       },
       {
         immediate: true

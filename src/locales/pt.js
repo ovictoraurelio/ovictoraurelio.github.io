@@ -9,6 +9,7 @@ export default {
   language: 'idioma',
   back: 'Voltar para Início',
   contact: {
+    pageTitle: () => 'Contato | Victor Aurélio',
     title: 'Entre em Contato',
     form: {
       name: 'Nome',

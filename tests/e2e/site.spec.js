@@ -208,6 +208,83 @@ test.describe('victoraurelio.com', () => {
     })
   })
 
+  for (const initialLocale of ['pt', 'en']) {
+    test(`localiza os títulos do contato por rota e idioma (${initialLocale})`, async ({ page }) => {
+      await page.setViewportSize({ width: 390, height: 844 })
+      await page.context().routeWebSocket('**/*', (socket) => socket.close())
+      await page.route('**/*', (route) => {
+        const request = route.request()
+        const url = new URL(request.url())
+        return request.method() === 'GET' && url.origin === new URL(BASE_URL).origin
+          ? route.continue()
+          : route.abort()
+      })
+      const chooseLanguage = async (locale) => {
+        await page.getByRole('button', {
+          name: locale === 'pt' ? 'Português' : 'English', exact: true
+        }).click()
+      }
+      const checkTitles = async (step, locale, contact) => {
+        const title = contact
+          ? `${locale === 'pt' ? 'Contato' : 'Contact'} | Victor Aurélio`
+          : `Victor Aurélio | Chief of AI ${locale === 'pt' ? 'no' : 'at'} Extreme Group`
+        await expect(page.locator('html')).toHaveAttribute('lang', locale === 'pt' ? 'pt-BR' : 'en')
+        try {
+          await expect(page).toHaveTitle(title)
+          await expect(page.locator('head title')).toHaveCount(1)
+          for (const key of ['og:title', 'twitter:title']) {
+            const meta = page.locator(`head meta[property="${key}"], head meta[name="${key}"]`)
+            await expect(meta).toHaveCount(1)
+            await expect(meta).toHaveAttribute('content', title)
+          }
+        } finally {
+          await test.info().attach(`titles-${step}-${locale}`, {
+            body: JSON.stringify(await page.evaluate(() => ({
+              at: new Date().toISOString(), route: location.pathname + location.hash,
+              language: document.documentElement.lang, title: document.title,
+              titles: [...document.head.querySelectorAll('title')].map((tag) => tag.textContent),
+              social: [...document.head.querySelectorAll('meta[property$=":title"], meta[name$=":title"]')]
+                .map((tag) => ({ key: tag.getAttribute('property') || tag.name, content: tag.content }))
+            })), null, 2), contentType: 'application/json'
+          })
+        }
+      }
+      await page.goto('/')
+      await chooseLanguage(initialLocale)
+      const closeConsent = page.locator('.cookie-close')
+      await expect(closeConsent).toBeVisible()
+      await closeConsent.click()
+      await checkTitles('home', initialLocale, false)
+      await page.locator('footer a[href="/contact"]').click()
+      await expect(page.locator('.contact-page')).toBeVisible()
+      await checkTitles('contact', initialLocale, true)
+      await page.locator('footer a[href="/privacy"]').click()
+      await expect(page).toHaveURL(/\/privacy$/)
+      await checkTitles('privacy', initialLocale, false)
+      await page.goBack()
+      await expect(page.locator('.contact-page')).toBeVisible()
+      await checkTitles('back', initialLocale, true)
+      const otherLocale = initialLocale === 'pt' ? 'en' : 'pt'
+      await chooseLanguage(otherLocale)
+      await checkTitles('language-change', otherLocale, true)
+      await page.reload()
+      await expect(page.getByRole('button', {
+        name: otherLocale === 'pt' ? 'Português' : 'English', exact: true
+      })).toHaveAttribute('aria-pressed', 'true')
+      await checkTitles('persisted-reload', otherLocale, true)
+      await chooseLanguage(initialLocale)
+      for (const alias of ['/contato', '/mensagem']) {
+        await page.goto(alias)
+        await expect(page.locator('.contact-page')).toBeVisible()
+        await checkTitles(alias.slice(1), initialLocale, true)
+      }
+      await page.locator('.site-header .brand').click()
+      await expect(page).toHaveURL(/\/$/)
+      await checkTitles('return-home', initialLocale, false)
+      expect((await page.context().cookies()).find((cookie) => cookie.name === 'cookiesAccepted')).toBeUndefined()
+    })
+  }
+
   for (const locale of ['pt', 'en']) {
     test(`mantém contraste do foco no CTA final e nas superfícies claras (${locale})`, async ({
       page
