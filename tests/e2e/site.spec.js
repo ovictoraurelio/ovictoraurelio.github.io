@@ -370,8 +370,10 @@ test.describe('victoraurelio.com', () => {
     await enableConsentByDefault(page)
 
     let requestCount = 0
+    let requestPayload
     await page.route('**/webhooks/contact-message', (route) => {
       requestCount += 1
+      requestPayload = route.request().postDataJSON()
       route.fulfill({
         status: 200,
         contentType: 'application/json',
@@ -396,11 +398,50 @@ test.describe('victoraurelio.com', () => {
       .click()
 
     await expect(requestCount).toBe(1)
+    await test.info().attach('contact-payload', {
+      body: JSON.stringify(requestPayload, null, 2),
+      contentType: 'application/json'
+    })
+    expect(requestPayload.browser).toBe('Chrome')
     await expect(
       page.getByText(
         /sua mensagem foi enviada com sucesso|message.*sent successfully/i
       )
     ).toBeVisible()
+    for (const field of ['name', 'phone', 'email', 'message']) {
+      await expect(page.locator(`#${field}`)).toHaveValue('')
+    }
+  })
+
+  test.describe('contato com navegador não reconhecido', () => {
+    test.use({ userAgent: 'ContactRegression/1.0' })
+
+    test('preserva o fallback no envio do formulário', async ({ page }) => {
+      await enableConsentByDefault(page)
+      let requestPayload
+      await page.route('**/webhooks/contact-message', (route) => {
+        requestPayload = route.request().postDataJSON()
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ success: true })
+        })
+      })
+      await page.goto('/contact')
+      await fillContactForm(page, {
+        name: 'Local Fixture',
+        phone: '5550100',
+        email: 'contact@example.invalid',
+        message: 'Local fallback regression'
+      })
+      await page.locator('button[type="submit"]').click()
+      await expect(page.locator('.form-status.success')).toBeVisible()
+      await test.info().attach('contact-payload-unknown', {
+        body: JSON.stringify(requestPayload, null, 2),
+        contentType: 'application/json'
+      })
+      expect(requestPayload.browser).toBe('Desconhecido')
+    })
   })
 
   test('exibe erro do servidor quando endpoint retorna 400', async ({
@@ -436,6 +477,7 @@ test.describe('victoraurelio.com', () => {
         /invalid email|ocorreu um erro ao enviar sua mensagem|there was an error sending your message/i
       )
     ).toBeVisible()
+    await expect(page.locator('#message')).toHaveValue('Mensagem de teste do e2e')
   })
 
   test('bloqueia envio com validação local no formulário de contato', async ({
@@ -443,6 +485,18 @@ test.describe('victoraurelio.com', () => {
   }) => {
     await enableConsentByDefault(page)
     await page.goto('/contact')
+
+    let requestCount = 0
+    await page.route('**/webhooks/contact-message', (route) => {
+      requestCount += 1
+      return route.fulfill({ contentType: 'application/json', body: '{}' })
+    })
+    await page.locator('button[type="submit"]').click()
+    await expect(page.locator('#name')).toBeFocused()
+    expect(
+      await page.locator('#name').evaluate((field) => field.validationMessage)
+    ).not.toBe('')
+    expect(requestCount).toBe(0)
 
     await fillContactForm(page, {
       name: 'a'.repeat(130),
@@ -459,6 +513,7 @@ test.describe('victoraurelio.com', () => {
         /nome com até 120 caracteres|name with up to 120 characters/i
       )
     ).toBeVisible()
+    expect(requestCount).toBe(0)
   })
 
   test('mantém os mesmos conteúdos no celular, com menu e projetos acessíveis', async ({

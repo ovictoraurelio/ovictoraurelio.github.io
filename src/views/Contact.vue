@@ -144,7 +144,7 @@
 </template>
 
 <script>
-import { detectBrowser, getDeviceInfo } from '../services/tracking'
+import { getDeviceInfo } from '../services/tracking'
 import AppIcon from '../components/AppIcon.vue'
 
 const REQUEST_TIMEOUT_MS = 8000
@@ -287,10 +287,7 @@ export default {
       }
 
       const deviceInfo = getDeviceInfo()
-      const payload = buildRequestBody(this.formData, {
-        ...deviceInfo,
-        browser: detectBrowser()
-      })
+      const payload = buildRequestBody(this.formData, deviceInfo)
 
       try {
         const response = await postJSON(CONTACT_WEBHOOK, payload)
