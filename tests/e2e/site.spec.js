@@ -27,6 +27,43 @@ const collectErrors = (page) => {
   return logs
 }
 
+const getFocusIndicator = (locator) =>
+  locator.evaluate((element) => {
+    const style = getComputedStyle(element)
+    let background = 'rgb(255, 255, 255)'
+    for (
+      let parent = element.parentElement;
+      parent;
+      parent = parent.parentElement
+    ) {
+      const color = getComputedStyle(parent).backgroundColor
+      if (color !== 'rgba(0, 0, 0, 0)') {
+        background = color
+        break
+      }
+    }
+    const luminance = (color) => {
+      const channels = color
+        .match(/[\d.]+/g)
+        .slice(0, 3)
+        .map(Number)
+        .map((channel) => channel / 255)
+        .map((channel) =>
+          channel <= 0.04045
+            ? channel / 12.92
+            : ((channel + 0.055) / 1.055) ** 2.4
+        )
+      return channels[0] * 0.2126 + channels[1] * 0.7152 + channels[2] * 0.0722
+    }
+    const values = [luminance(style.outlineColor), luminance(background)]
+    return {
+      visible: element.matches(':focus-visible'),
+      style: style.outlineStyle,
+      width: parseFloat(style.outlineWidth),
+      contrast: (Math.max(...values) + 0.05) / (Math.min(...values) + 0.05)
+    }
+  })
+
 const fillContactForm = async (page, data) => {
   await page.getByRole('textbox', { name: /Nome|Name/i }).fill(data.name)
   await page.getByRole('textbox', { name: /Telefone|Phone/i }).fill(data.phone)
@@ -100,6 +137,48 @@ test.describe('victoraurelio.com', () => {
   })
 
   for (const locale of ['pt', 'en']) {
+    test(`mantém contraste do foco no CTA final e nas superfícies claras (${locale})`, async ({
+      page
+    }) => {
+      await enableConsentByDefault(page)
+      await page.addInitScript((value) => {
+        localStorage.setItem('preferredLocale', value)
+      }, locale)
+      for (const width of [320, 390, 768, 1440]) {
+        await page.setViewportSize({ width, height: 900 })
+        await page.goto('/')
+        await page.locator('.tools-details summary').focus()
+        await page.keyboard.press('Tab')
+        const cta = page.locator('.closing-section').getByRole('link', {
+          name: locale === 'pt' ? 'Agendar uma reunião' : 'Schedule meeting'
+        })
+        await expect(cta).toBeFocused()
+        for (const hovered of [false, true]) {
+          if (hovered) await cta.hover()
+          const indicator = await getFocusIndicator(cta)
+          expect(indicator.visible).toBe(true)
+          expect(indicator.style).not.toBe('none')
+          expect(indicator.width).toBeGreaterThanOrEqual(2)
+          expect(indicator.contrast).toBeGreaterThanOrEqual(3)
+        }
+        for (const selector of [
+          '.hero-actions .button',
+          '.current-role h3 a',
+          '.project-details-toggle'
+        ]) {
+          const control = page.locator(selector).first()
+          await control.focus()
+          expect(
+            (await getFocusIndicator(control)).contrast
+          ).toBeGreaterThanOrEqual(3)
+        }
+        await cta.focus()
+        await page.keyboard.press('Enter')
+        await expect(page).toHaveURL(`${BASE_URL}/calendar`)
+        await expect(page.locator('#main-content')).toBeFocused()
+      }
+    })
+
     test(`mantém foco ao abrir, fechar e seguir a navegação (${locale})`, async ({
       page
     }) => {

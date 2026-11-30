@@ -876,6 +876,9 @@ summary::-webkit-details-marker {
 .closing-section .button {
   flex-shrink: 0;
 }
+.closing-section .button:focus-visible {
+  outline-color: var(--paper);
+}
 .site-footer {
   border-top: 1px solid var(--line);
   padding: 40px 0 22px;
