@@ -516,6 +516,128 @@ test.describe('victoraurelio.com', () => {
     expect(requestCount).toBe(0)
   })
 
+  for (const locale of ['pt', 'en']) {
+    test(`localiza falhas remotas do contato e permite reenviar (${locale})`, async ({
+      page
+    }) => {
+      await enableConsentByDefault(page)
+      await page.addInitScript((value) => {
+        localStorage.setItem('preferredLocale', value)
+      }, locale)
+      const data = {
+        name: 'Local Fixture',
+        phone: '5550100',
+        email: 'contact@example.invalid',
+        message: 'Local contact failure regression'
+      }
+      const remoteMessage =
+        locale === 'pt'
+          ? 'Invalid email from upstream (synthetic)'
+          : 'Email inválido no serviço externo (simulado)'
+      const fallback =
+        locale === 'pt'
+          ? 'Ocorreu um erro ao enviar sua mensagem. Por favor, tente novamente mais tarde.'
+          : 'There was an error sending your message. Please try again later.'
+      const requests = []
+      let releaseResponse
+      const responseReady = new Promise((resolve) => {
+        releaseResponse = resolve
+      })
+      await page.route('**/webhooks/contact-message', async (route) => {
+        requests.push(route.request().postDataJSON())
+        if (requests.length === 1) {
+          await responseReady
+          return route.fulfill({
+            status: 503,
+            contentType: 'application/json',
+            body: JSON.stringify({ success: false, message: remoteMessage })
+          })
+        }
+        if (requests.length === 2) {
+          return route.fulfill({
+            status: 500,
+            contentType: 'text/plain',
+            body: remoteMessage
+          })
+        }
+        if (requests.length === 3) return route.abort('failed')
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ success: true })
+        })
+      })
+      await page.goto('/contact')
+      await fillContactForm(page, data)
+      const submit = page.locator('button[type="submit"]')
+      await submit.click()
+      await expect.poll(() => requests.length).toBe(1)
+      await expect(submit).toBeDisabled()
+      await expect(page.locator('.contact-form fieldset')).toHaveAttribute(
+        'disabled',
+        ''
+      )
+      await page.locator('.contact-form').dispatchEvent('submit')
+      expect(requests).toHaveLength(1)
+      releaseResponse()
+
+      for (const failure of ['json', 'text', 'network']) {
+        const status = page.locator('.form-status.error')
+        await expect(status).toBeVisible()
+        await test.info().attach(`contact-${failure}-${locale}`, {
+          body: JSON.stringify({
+            message: await status.textContent(),
+            focus: await page.evaluate(() => ({
+              tag: document.activeElement.tagName,
+              id: document.activeElement.id,
+              type: document.activeElement.getAttribute('type')
+            })),
+            request: requests[requests.length - 1]
+          }, null, 2),
+          contentType: 'application/json'
+        })
+        await expect(status).toHaveText(fallback)
+        await expect(status).toHaveAttribute('role', 'alert')
+        await expect(page.locator('body')).not.toContainText(remoteMessage)
+        await expect(submit).toBeEnabled()
+        await expect(page.locator('.contact-form fieldset')).not.toHaveAttribute(
+          'disabled'
+        )
+        for (const field of Object.keys(data)) {
+          await expect(page.locator(`#${field}`)).toHaveValue(data[field])
+        }
+        await submit.click()
+      }
+      await expect(page.locator('.form-status.success')).toHaveAttribute(
+        'role',
+        'status'
+      )
+      await expect(page.locator('.form-status.success')).toHaveText(
+        locale === 'pt'
+          ? 'Sua mensagem foi enviada com sucesso! Entrarei em contato em breve.'
+          : 'Your message has been sent successfully! I will get back to you soon.'
+      )
+      expect(requests).toHaveLength(4)
+      for (const request of requests) {
+        expect(Object.keys(request).sort()).toEqual(
+          [
+            'name', 'phone', 'email', 'message', 'timestamp',
+            'device', 'browser', 'currentPage', 'screen'
+          ].sort()
+        )
+        expect(request).toMatchObject({
+          ...data,
+          browser: 'Chrome',
+          currentPage: '/contact'
+        })
+      }
+      for (const field of Object.keys(data)) {
+        await expect(page.locator(`#${field}`)).toHaveValue('')
+      }
+      await expect(submit).toBeEnabled()
+    })
+  }
+
   test('mantém os mesmos conteúdos no celular, com menu e projetos acessíveis', async ({
     page
   }) => {

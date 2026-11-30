@@ -291,7 +291,6 @@ export default {
 
       try {
         const response = await postJSON(CONTACT_WEBHOOK, payload)
-        const responseBody = await response.json().catch(() => null)
         const hasSucceeded = response?.ok
 
         if (hasSucceeded) {
@@ -308,8 +307,7 @@ export default {
         } else {
           this.formStatus = {
             type: 'error',
-            message:
-              responseBody?.message || this.$t('contact.form.errorMessage')
+            message: this.$t('contact.form.errorMessage')
           }
         }
       } catch (error) {
