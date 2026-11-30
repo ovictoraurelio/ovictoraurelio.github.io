@@ -25,7 +25,7 @@
         <h3>{{ $t('ui.skills.groups.' + type) }}</h3>
         <div class="skill-tags">
           <span v-for="course in group" :key="course.text">{{
-            course.text
+            course.textKey ? $t(course.textKey) : course.text
           }}</span>
         </div>
       </div>
@@ -176,7 +176,12 @@ export default {
       },
 
       // Languages
-      { icon: 'logos-c', type: 'Language', text: 'Linguagem C' },
+      {
+        icon: 'logos-c',
+        type: 'Language',
+        text: 'Linguagem C',
+        textKey: 'ui.skills.cLanguage'
+      },
       { icon: 'logos-java', type: 'Language', text: 'Java' },
       { icon: 'logos-c-plusplus', type: 'Language', text: 'C++' },
       {

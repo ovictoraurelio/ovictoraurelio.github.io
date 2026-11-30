@@ -121,6 +121,7 @@ export default {
     automationDescription: 'Menos tarefas repetitivas. Mais espaço para criar.',
     more: 'Ver repertório completo',
     less: 'Recolher repertório',
+    cLanguage: 'Linguagem C',
     groups: {
       'Project Management': 'Gestão de projetos',
       'Automation and NCLC': 'Automação e no code / low code',

@@ -124,6 +124,7 @@ export default {
     automationDescription: 'Fewer repetitive tasks. More room to create.',
     more: 'View all tools and skills',
     less: 'Show less',
+    cLanguage: 'C language',
     groups: {
       'Project Management': 'Project management',
       'Automation and NCLC': 'Automation and no code / low code',
