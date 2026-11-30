@@ -563,66 +563,170 @@ test.describe('victoraurelio.com', () => {
       requestCount += 1
       return route.fulfill({ contentType: 'application/json', body: '{}' })
     })
-    for (const locale of ['pt', 'en']) {
-      for (const width of [390, 320, 768, 1440]) {
-        await page.setViewportSize({ width, height: width === 1440 ? 1000 : 844 })
-        await page.goto('/')
-        await page.getByRole('button', { name: locale === 'pt' ? 'Português' : 'English', exact: true }).click()
-        if (width <= 800) {
-          await tabTo(page, '.menu-toggle')
-          await page.keyboard.press('Enter')
-        }
-        await tabTo(page, 'a[href="/contact"]')
-        await page.keyboard.press('Enter')
-        await expect(page.locator('.contact-form')).toBeVisible()
-        await tabTo(page, '.contact-form button[type="submit"]')
-        await page.keyboard.press('Enter')
-        await expect(page.locator('#name')).toBeFocused()
-        expect(await page.locator('#name').evaluate((field) => field.validity.valueMissing && !!field.validationMessage)).toBe(true)
-        const empty = await settledContactFocus(page)
-        await test.info().attach(`native-empty-${locale}-${width}`, { body: JSON.stringify(empty, null, 2), contentType: 'application/json' })
-        expectContactFocusVisible(empty)
-        expect(requestCount).toBe(0)
-
-        await page.keyboard.type('Local Fixture')
-        await page.keyboard.press('Tab')
-        await page.keyboard.type('5550100')
-        await page.keyboard.press('Tab')
-        await page.keyboard.type('contact.example.invalid')
-        await page.keyboard.press('Tab')
-        await page.keyboard.type('Local validation regression')
-        await page.keyboard.press('Tab')
-        await expect(page.locator('button[type="submit"]')).toBeFocused()
-        await page.keyboard.press('Enter')
-        await expect(page.locator('#email')).toBeFocused()
-        expect(await page.locator('#email').evaluate((field) => field.validity.typeMismatch && !!field.validationMessage)).toBe(true)
-        const invalidEmail = await settledContactFocus(page)
-        await test.info().attach(`native-email-${locale}-${width}`, { body: JSON.stringify(invalidEmail, null, 2), contentType: 'application/json' })
-        expectContactFocusVisible(invalidEmail)
-        await expect(page.locator('#name')).toHaveValue('Local Fixture')
-        await expect(page.locator('#phone')).toHaveValue('5550100')
-        await expect(page.locator('#message')).toHaveValue('Local validation regression')
-        await expect(page.locator('.form-status.error')).toHaveCount(0)
-        expect(requestCount).toBe(0)
+    const cdp = await page.context().newCDPSession(page)
+    const captureValidation = async (state) => {
+      const calls = []
+      const call = async (method, params) => {
+        const result = await cdp.send(method, params)
+        calls.push({ method, params, result })
+        return result
       }
+      const dom = await page.locator('.contact-form').evaluate((form) => ({
+        fields: [...form.querySelectorAll('input,textarea')].map((field) => ({
+          id: field.id,
+          value: field.value,
+          label: field.labels[0].textContent.trim(),
+          ariaInvalid: { present: field.hasAttribute('aria-invalid'), value: field.getAttribute('aria-invalid') },
+          describedby: field.getAttribute('aria-describedby'),
+          validity: {
+            valid: field.validity.valid,
+            valueMissing: field.validity.valueMissing,
+            typeMismatch: field.validity.typeMismatch,
+            customError: field.validity.customError
+          },
+          validationMessage: field.validationMessage
+        })),
+        messages: [...form.querySelectorAll('.field-error,.form-status')].map((message) => ({
+          id: message.id, text: message.textContent.trim()
+        })),
+        focus: document.activeElement.id
+      }))
+      const { root } = await call('DOM.getDocument', { depth: 0 })
+      const ax = []
+      for (const field of dom.fields) {
+        const { nodeId } = await call('DOM.querySelector', { nodeId: root.nodeId, selector: `#${field.id}` })
+        const { node } = await call('DOM.describeNode', { nodeId, depth: 0 })
+        expect(node.localName).toBe(field.id === 'message' ? 'textarea' : 'input')
+        const attributes = Object.fromEntries(Array.from({ length: node.attributes.length / 2 }, (_, index) => node.attributes.slice(index * 2, index * 2 + 2)))
+        expect(attributes.id).toBe(field.id)
+        const tree = await call('Accessibility.getPartialAXTree', { backendNodeId: node.backendNodeId, fetchRelatives: true })
+        const matches = tree.nodes.filter((item) => item.backendDOMNodeId === node.backendNodeId)
+        expect(matches).toHaveLength(1)
+        const input = matches[0]
+        expect(input.ignored).toBe(false)
+        expect(input.role.value).toBe('textbox')
+        expect(input.name.value).toBe(field.label)
+        const invalid = input.properties?.find((property) => property.name === 'invalid')
+        ax.push({ id: field.id, backendDOMNodeId: node.backendNodeId, nodeId: input.nodeId,
+          invalid: invalid ? { present: true, raw: invalid.value } : { present: false, raw: null },
+          description: Object.hasOwn(input, 'description') ? { present: true, raw: input.description } : { present: false, raw: null }
+        })
+      }
+      const full = await call('Accessibility.getFullAXTree', {})
+      for (const field of ax) {
+        const matches = full.nodes.filter((item) => item.backendDOMNodeId === field.backendDOMNodeId && item.nodeId === field.nodeId)
+        expect(matches).toHaveLength(1)
+        const invalid = matches[0].properties?.find((property) => property.name === 'invalid')
+        expect(invalid ? { present: true, raw: invalid.value } : { present: false, raw: null }).toEqual(field.invalid)
+      }
+      await test.info().attach(`validation-${state}`, { body: JSON.stringify({ state, dom, ax, calls }, null, 2), contentType: 'application/json' })
+      return { dom, ax }
     }
+    const expectInvalid = (state, id, value) => {
+      expect(state.ax.find((field) => field.id === id).invalid).toEqual({ present: true, raw: { type: 'token', value } })
+    }
+    try {
+      await cdp.send('DOM.enable')
+      await cdp.send('Accessibility.enable')
+      for (const locale of ['pt', 'en']) {
+        for (const width of [390, 320, 768, 1440]) {
+          await page.setViewportSize({ width, height: width === 1440 ? 1000 : 844 })
+          await page.goto('/')
+          await page.getByRole('button', { name: locale === 'pt' ? 'Português' : 'English', exact: true }).click()
+          if (width <= 800) {
+            await tabTo(page, '.menu-toggle')
+            await page.keyboard.press('Enter')
+          }
+          await tabTo(page, 'a[href="/contact"]')
+          await page.keyboard.press('Enter')
+          await expect(page.locator('.contact-form')).toBeVisible()
+          const initial = await captureValidation(`initial-${locale}-${width}`)
+          for (const field of initial.dom.fields) expectInvalid(initial, field.id, 'false')
+          expect(initial.dom.messages).toEqual([])
+          await tabTo(page, '.contact-form button[type="submit"]')
+          await page.keyboard.press('Enter')
+          await expect(page.locator('#name')).toBeFocused()
+          expect(await page.locator('#name').evaluate((field) => field.validity.valueMissing && !!field.validationMessage)).toBe(true)
+          const empty = await settledContactFocus(page)
+          await test.info().attach(`native-empty-${locale}-${width}`, { body: JSON.stringify(empty, null, 2), contentType: 'application/json' })
+          expectContactFocusVisible(empty)
+          await captureValidation(`empty-${locale}-${width}`)
+          expect(requestCount).toBe(0)
 
-    await fillContactForm(page, {
-      name: 'a'.repeat(130),
-      phone: '(11) 98888-1234',
-      email: 'valido@exemplo.com',
-      message: 'Mensagem de teste do e2e'
-    })
+          await page.keyboard.type('Local Fixture')
+          await page.keyboard.press('Tab')
+          await page.keyboard.type('5550100')
+          await page.keyboard.press('Tab')
+          await page.keyboard.type('contact.example.invalid')
+          await page.keyboard.press('Tab')
+          await page.keyboard.type('Local validation regression')
+          await page.keyboard.press('Tab')
+          await expect(page.locator('button[type="submit"]')).toBeFocused()
+          await page.keyboard.press('Enter')
+          await expect(page.locator('#email')).toBeFocused()
+          expect(await page.locator('#email').evaluate((field) => field.validity.typeMismatch && !!field.validationMessage)).toBe(true)
+          const invalidEmail = await settledContactFocus(page)
+          await test.info().attach(`native-email-${locale}-${width}`, { body: JSON.stringify(invalidEmail, null, 2), contentType: 'application/json' })
+          expectContactFocusVisible(invalidEmail)
+          const malformed = await captureValidation(`malformed-${locale}-${width}`)
+          expectInvalid(malformed, 'email', 'true')
+          expect(malformed.dom.fields.filter((field) => field.id !== 'email').every((field) => field.validity.valid)).toBe(true)
+          expect(malformed.dom.messages).toEqual([])
+          await expect(page.locator('#name')).toHaveValue('Local Fixture')
+          await expect(page.locator('#phone')).toHaveValue('5550100')
+          await expect(page.locator('#message')).toHaveValue('Local validation regression')
+          await expect(page.locator('.form-status.error')).toHaveCount(0)
+          expect(requestCount).toBe(0)
 
-    await page
-      .getByRole('button', { name: /Enviar Mensagem|Send Message/i })
-      .click()
-    await expect(
-      page.getByText(
-        /nome com até 120 caracteres|name with up to 120 characters/i
-      )
-    ).toBeVisible()
-    expect(requestCount).toBe(0)
+          await page.keyboard.press('ControlOrMeta+A')
+          await page.keyboard.type('contact@example.invalid')
+          const corrected = await captureValidation(`corrected-${locale}-${width}`)
+          expectInvalid(corrected, 'email', 'false')
+          expect(corrected.dom.fields.every((field) => field.validity.valid && !field.validity.customError && field.validationMessage === '')).toBe(true)
+          expect(corrected.dom.messages).toEqual([])
+          await tabTo(page, '.contact-form button[type="submit"]')
+          const afterBlur = await captureValidation(`after-blur-${locale}-${width}`)
+          expectInvalid(afterBlur, 'email', 'false')
+          expect(afterBlur.dom.fields.map((field) => field.value)).toEqual(['Local Fixture', '5550100', 'contact@example.invalid', 'Local validation regression'])
+          expect(afterBlur.dom.fields.every((field) => field.validity.valid && !field.validity.customError && field.describedby === null)).toBe(true)
+          expect(afterBlur.dom.messages).toEqual([])
+          expect(requestCount).toBe(0)
+        }
+      }
+
+      await fillContactForm(page, {
+        name: 'a'.repeat(130),
+        phone: '(11) 98888-1234',
+        email: 'contact@example.invalid',
+        message: 'Mensagem de teste do e2e'
+      })
+
+      await tabTo(page, '.contact-form button[type="submit"]')
+      await page.keyboard.press('Enter')
+      await expect(
+        page.getByText(
+          /nome com até 120 caracteres|name with up to 120 characters/i
+        )
+      ).toBeVisible()
+      await expect(page.locator('#name')).toBeFocused()
+      expectContactFocusVisible(await settledContactFocus(page))
+      const custom = await captureValidation('custom-name-too-long')
+      expectInvalid(custom, 'name', 'true')
+      expect(custom.dom.fields[0].describedby).toBe('field-error')
+      expect(custom.ax[0].description).toMatchObject({ present: true, raw: { value: custom.dom.messages[0].text } })
+      expect(custom.dom.fields.map((field) => field.value)).toEqual(['a'.repeat(130), '(11) 98888-1234', 'contact@example.invalid', 'Mensagem de teste do e2e'])
+      await page.keyboard.press('ControlOrMeta+A')
+      await page.keyboard.type('Local Fixture')
+      const edited = await captureValidation('custom-name-edited')
+      expectInvalid(edited, 'name', 'false')
+      expect(edited.dom.fields[0].validity.valid).toBe(true)
+      expect(edited.dom.fields[0].describedby).toBe(null)
+      expect(edited.dom.messages).toEqual([])
+      expect(edited.dom.fields.map((field) => field.value)).toEqual(['Local Fixture', '(11) 98888-1234', 'contact@example.invalid', 'Mensagem de teste do e2e'])
+      expect(requestCount).toBe(0)
+    } finally {
+      await cdp.detach()
+    }
   })
 
   for (const locale of ['pt', 'en']) {

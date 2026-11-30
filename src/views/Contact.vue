@@ -38,7 +38,7 @@
                 type="text"
                 autocomplete="name"
                 :placeholder="$t('contact.form.namePlaceholder')"
-                :aria-invalid="validationField === 'name'"
+                :aria-invalid="validationField === 'name' ? true : undefined"
                 :aria-describedby="
                   validationField === 'name' ? 'field-error' : undefined
                 "
@@ -60,7 +60,7 @@
                 type="tel"
                 autocomplete="tel"
                 :placeholder="$t('contact.form.phonePlaceholder')"
-                :aria-invalid="validationField === 'phone'"
+                :aria-invalid="validationField === 'phone' ? true : undefined"
                 :aria-describedby="
                   validationField === 'phone' ? 'field-error' : undefined
                 "
@@ -83,7 +83,7 @@
               type="email"
               autocomplete="email"
               :placeholder="$t('contact.form.emailPlaceholder')"
-              :aria-invalid="validationField === 'email'"
+              :aria-invalid="validationField === 'email' ? true : undefined"
               :aria-describedby="
                 validationField === 'email' ? 'field-error' : undefined
               "
@@ -104,7 +104,7 @@
               name="message"
               rows="5"
               :placeholder="$t('contact.form.messagePlaceholder')"
-              :aria-invalid="validationField === 'message'"
+              :aria-invalid="validationField === 'message' ? true : undefined"
               :aria-describedby="
                 validationField === 'message' ? 'field-error' : undefined
               "
