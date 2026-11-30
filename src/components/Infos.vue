@@ -34,14 +34,16 @@
     </div>
     <figure class="hero-portrait">
       <div class="portrait-frame">
-        <img
-          v-if="!photoFailed"
-          :src="portrait"
-          alt="Victor Aurélio"
-          width="715"
-          height="715"
-          fetchpriority="high"
-          @error="photoFailed = true" />
+        <picture v-if="!photoFailed">
+          <source srcset="/victor-aurelio.webp" type="image/webp" />
+          <img
+            :src="portrait"
+            alt="Victor Aurélio"
+            width="715"
+            height="715"
+            fetchpriority="high"
+            @error="photoFailed = true" />
+        </picture>
         <div v-else class="portrait-fallback" aria-label="Victor Aurélio">
           va.
         </div>
