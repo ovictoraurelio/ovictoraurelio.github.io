@@ -208,8 +208,10 @@ test.describe('victoraurelio.com', () => {
     })
   })
 
-  for (const initialLocale of ['pt', 'en']) {
-    test(`localiza os títulos do contato e da agenda por rota e idioma (${initialLocale})`, async ({ page }) => {
+  for (const [initialLocale, policy] of ['pt', 'en'].flatMap((locale) =>
+    ['privacy', 'terms'].map((page) => [locale, page])
+  )) {
+    test(`localiza os títulos das páginas por rota e idioma (${initialLocale}, ${policy})`, async ({ page }) => {
       await page.setViewportSize({ width: 390, height: 844 })
       await page.context().routeWebSocket('**/*', (socket) => socket.close())
       await page.route('**/*', (route) => {
@@ -224,11 +226,17 @@ test.describe('victoraurelio.com', () => {
           name: locale === 'pt' ? 'Português' : 'English', exact: true
         }).click()
       }
-      const checkTitles = async (step, locale, contact, calendar = false) => {
+      const policyLabels = {
+        pt: { privacy: 'Política de Privacidade', terms: 'Termos de Serviço' },
+        en: { privacy: 'Privacy Policy', terms: 'Terms of Service' }
+      }
+      const checkTitles = async (step, locale, contact, calendar = false, policyPage = null) => {
         const title = contact
           ? `${locale === 'pt' ? 'Contato' : 'Contact'} | Victor Aurélio`
           : calendar
           ? `${locale === 'pt' ? 'Agenda' : 'Calendar'} | Victor Aurélio`
+          : policyPage
+          ? `${policyLabels[locale][policyPage]} | Victor Aurélio`
           : `Victor Aurélio | Chief of AI ${locale === 'pt' ? 'no' : 'at'} Extreme Group`
         await expect(page.locator('html')).toHaveAttribute('lang', locale === 'pt' ? 'pt-BR' : 'en')
         try {
@@ -244,6 +252,7 @@ test.describe('victoraurelio.com', () => {
             body: JSON.stringify(await page.evaluate(() => ({
               at: new Date().toISOString(), route: location.pathname + location.hash,
               language: document.documentElement.lang, title: document.title,
+              heading: document.querySelector('h1')?.textContent,
               titles: [...document.head.querySelectorAll('title')].map((tag) => tag.textContent),
               social: [...document.head.querySelectorAll('meta[property$=":title"], meta[name$=":title"]')]
                 .map((tag) => ({ key: tag.getAttribute('property') || tag.name, content: tag.content }))
@@ -257,6 +266,42 @@ test.describe('victoraurelio.com', () => {
       await expect(closeConsent).toBeVisible()
       await closeConsent.click()
       await checkTitles('home', initialLocale, false)
+      const otherLocale = initialLocale === 'pt' ? 'en' : 'pt'
+      const otherPolicy = policy === 'privacy' ? 'terms' : 'privacy'
+      const visitPolicy = async (destination, locale, step) => {
+        await page.locator(`footer a[href="/${destination}"]`).click()
+        await expect(page).toHaveURL(new RegExp(`/${destination}$`))
+        await expect(page.getByRole('heading', { level: 1 })).toHaveText(policyLabels[locale][destination])
+        await checkTitles(step, locale, false, false, destination)
+      }
+      await visitPolicy(policy, initialLocale, 'policy-entry')
+      await visitPolicy(otherPolicy, initialLocale, 'policy-transition')
+      await page.goBack()
+      await expect(page).toHaveURL(new RegExp(`/${policy}$`))
+      await checkTitles('policy-history', initialLocale, false, false, policy)
+      for (const destination of [policy, otherPolicy]) {
+        if (destination !== policy) await visitPolicy(destination, initialLocale, 'other-policy-entry')
+        await chooseLanguage(otherLocale)
+        await checkTitles(`${destination}-language-change`, otherLocale, false, false, destination)
+        await page.reload()
+        await expect(page.getByRole('button', {
+          name: otherLocale === 'pt' ? 'Português' : 'English', exact: true
+        })).toHaveAttribute('aria-pressed', 'true')
+        await checkTitles(`${destination}-persisted-reload`, otherLocale, false, false, destination)
+        await chooseLanguage(initialLocale)
+      }
+      for (const [alias, destination] of [
+        ['/privacy', 'privacy'], ['/privacidade', 'privacy'],
+        ['/terms', 'terms'], ['/termos', 'terms']
+      ]) {
+        await page.goto(alias)
+        await expect(page).toHaveURL(new RegExp(`${alias}$`))
+        await expect(page.getByRole('heading', { level: 1 })).toHaveText(policyLabels[initialLocale][destination])
+        await checkTitles(`direct-${alias.slice(1)}`, initialLocale, false, false, destination)
+      }
+      await page.locator('.site-header .brand').click()
+      await expect(page).toHaveURL(/\/$/)
+      await checkTitles('after-policies-home', initialLocale, false)
       await page.locator('.hero-actions a[href="/calendar"]').click()
       await expect(page).toHaveURL(/\/calendar$/)
       await checkTitles('agenda', initialLocale, false, true)
@@ -265,11 +310,10 @@ test.describe('victoraurelio.com', () => {
       await checkTitles('contact', initialLocale, true)
       await page.locator('footer a[href="/privacy"]').click()
       await expect(page).toHaveURL(/\/privacy$/)
-      await checkTitles('privacy', initialLocale, false)
+      await checkTitles('privacy', initialLocale, false, false, 'privacy')
       await page.goBack()
       await expect(page.locator('.contact-page')).toBeVisible()
       await checkTitles('back', initialLocale, true)
-      const otherLocale = initialLocale === 'pt' ? 'en' : 'pt'
       await chooseLanguage(otherLocale)
       await checkTitles('language-change', otherLocale, true)
       await page.reload()
@@ -288,7 +332,7 @@ test.describe('victoraurelio.com', () => {
       await checkTitles('return-agenda', initialLocale, false, true)
       await page.locator('footer a[href="/privacy"]').click()
       await expect(page).toHaveURL(/\/privacy$/)
-      await checkTitles('agenda-privacy', initialLocale, false)
+      await checkTitles('agenda-privacy', initialLocale, false, false, 'privacy')
       await page.goBack()
       await expect(page).toHaveURL(/\/calendar$/)
       await checkTitles('back-agenda', initialLocale, false, true)

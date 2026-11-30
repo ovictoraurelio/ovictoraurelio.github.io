@@ -13,10 +13,18 @@ import { isMobile } from './utils'
 import routes from './router/routes'
 import Contact from './views/Contact.vue'
 import Calendar from './views/Calendar.vue'
+import Privacy from './views/Privacy.vue'
+import Terms from './views/Terms.vue'
 import trackingPlugin from './plugins/tracking'
 
 const DEFAULT_LOCALE = 'pt'
 const SUPPORTED_LOCALES = new Set(['en', 'pt'])
+const PAGE_TITLE_KEYS = [
+  [Contact, 'contact.pageTitle'],
+  [Calendar, 'calendar.pageTitle'],
+  [Privacy, 'privacy.pageTitle'],
+  [Terms, 'terms.pageTitle']
+]
 
 const getBrowserLocale = () => {
   if (typeof window === 'undefined' || typeof navigator === 'undefined') {
@@ -159,15 +167,10 @@ export const createApp = ViteSSG(
         return
       }
 
-      const pageTitle = route.matched.some(
-        (record) => record.components.default === Contact
-      )
-        ? i18n.global.t('contact.pageTitle')
-        : route.matched.some(
-            (record) => record.components.default === Calendar
-          )
-        ? i18n.global.t('calendar.pageTitle')
-        : null
+      const pageTitleKey = PAGE_TITLE_KEYS.find(([component]) =>
+        route.matched.some((record) => record.components.default === component)
+      )?.[1]
+      const pageTitle = pageTitleKey ? i18n.global.t(pageTitleKey) : null
 
       localizedHead.value = {
         title: pageTitle || config.ogTitle,

@@ -58,6 +58,7 @@ export default {
     settings: 'Cookie Settings'
   },
   terms: {
+    pageTitle: () => 'Terms of Service | Victor Aurélio',
     title: 'Terms of Service',
     content:
       'These Terms of Service govern your use of the website operated by Victor Aurélio. By accessing or using our website, you agree to be bound by these Terms. We may update these Terms from time to time, and your continued use of the website constitutes acceptance of any changes.',
@@ -86,6 +87,7 @@ export default {
     }
   },
   privacy: {
+    pageTitle: () => 'Privacy Policy | Victor Aurélio',
     title: 'Privacy Policy',
     content:
       'This Privacy Policy describes how we collect, use, and share information when you use our website. We collect information to provide, improve, and develop our services. We use cookies to enhance your experience and analyze website traffic. You can manage your cookie preferences through your browser settings.',
