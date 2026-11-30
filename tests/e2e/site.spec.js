@@ -209,7 +209,7 @@ test.describe('victoraurelio.com', () => {
   })
 
   for (const initialLocale of ['pt', 'en']) {
-    test(`localiza os títulos do contato por rota e idioma (${initialLocale})`, async ({ page }) => {
+    test(`localiza os títulos do contato e da agenda por rota e idioma (${initialLocale})`, async ({ page }) => {
       await page.setViewportSize({ width: 390, height: 844 })
       await page.context().routeWebSocket('**/*', (socket) => socket.close())
       await page.route('**/*', (route) => {
@@ -224,9 +224,11 @@ test.describe('victoraurelio.com', () => {
           name: locale === 'pt' ? 'Português' : 'English', exact: true
         }).click()
       }
-      const checkTitles = async (step, locale, contact) => {
+      const checkTitles = async (step, locale, contact, calendar = false) => {
         const title = contact
           ? `${locale === 'pt' ? 'Contato' : 'Contact'} | Victor Aurélio`
+          : calendar
+          ? `${locale === 'pt' ? 'Agenda' : 'Calendar'} | Victor Aurélio`
           : `Victor Aurélio | Chief of AI ${locale === 'pt' ? 'no' : 'at'} Extreme Group`
         await expect(page.locator('html')).toHaveAttribute('lang', locale === 'pt' ? 'pt-BR' : 'en')
         try {
@@ -255,6 +257,9 @@ test.describe('victoraurelio.com', () => {
       await expect(closeConsent).toBeVisible()
       await closeConsent.click()
       await checkTitles('home', initialLocale, false)
+      await page.locator('.hero-actions a[href="/calendar"]').click()
+      await expect(page).toHaveURL(/\/calendar$/)
+      await checkTitles('agenda', initialLocale, false, true)
       await page.locator('footer a[href="/contact"]').click()
       await expect(page.locator('.contact-page')).toBeVisible()
       await checkTitles('contact', initialLocale, true)
@@ -277,6 +282,28 @@ test.describe('victoraurelio.com', () => {
         await page.goto(alias)
         await expect(page.locator('.contact-page')).toBeVisible()
         await checkTitles(alias.slice(1), initialLocale, true)
+      }
+      await page.locator('.meeting-note a[href="/calendar"]').click()
+      await expect(page).toHaveURL(/\/calendar$/)
+      await checkTitles('return-agenda', initialLocale, false, true)
+      await page.locator('footer a[href="/privacy"]').click()
+      await expect(page).toHaveURL(/\/privacy$/)
+      await checkTitles('agenda-privacy', initialLocale, false)
+      await page.goBack()
+      await expect(page).toHaveURL(/\/calendar$/)
+      await checkTitles('back-agenda', initialLocale, false, true)
+      await chooseLanguage(otherLocale)
+      await checkTitles('agenda-language-change', otherLocale, false, true)
+      await page.reload()
+      await expect(page.getByRole('button', {
+        name: otherLocale === 'pt' ? 'Português' : 'English', exact: true
+      })).toHaveAttribute('aria-pressed', 'true')
+      await checkTitles('agenda-persisted-reload', otherLocale, false, true)
+      await chooseLanguage(initialLocale)
+      for (const alias of ['/agenda', '/calendar', '/calendario']) {
+        await page.goto(alias)
+        await expect(page).toHaveURL(new RegExp(`${alias}$`))
+        await checkTitles(`direct-${alias.slice(1)}`, initialLocale, false, true)
       }
       await page.locator('.site-header .brand').click()
       await expect(page).toHaveURL(/\/$/)

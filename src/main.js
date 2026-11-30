@@ -12,6 +12,7 @@ import pt from './locales/pt'
 import { isMobile } from './utils'
 import routes from './router/routes'
 import Contact from './views/Contact.vue'
+import Calendar from './views/Calendar.vue'
 import trackingPlugin from './plugins/tracking'
 
 const DEFAULT_LOCALE = 'pt'
@@ -158,14 +159,18 @@ export const createApp = ViteSSG(
         return
       }
 
-      const contactTitle = route.matched.some(
+      const pageTitle = route.matched.some(
         (record) => record.components.default === Contact
       )
         ? i18n.global.t('contact.pageTitle')
+        : route.matched.some(
+            (record) => record.components.default === Calendar
+          )
+        ? i18n.global.t('calendar.pageTitle')
         : null
 
       localizedHead.value = {
-        title: contactTitle || config.ogTitle,
+        title: pageTitle || config.ogTitle,
         htmlAttrs: {
           lang: config.htmlLang
         },
@@ -180,7 +185,7 @@ export const createApp = ViteSSG(
           },
           {
             property: 'og:title',
-            content: contactTitle || config.ogTitle
+            content: pageTitle || config.ogTitle
           },
           {
             property: 'og:description',
@@ -192,7 +197,7 @@ export const createApp = ViteSSG(
           },
           {
             name: 'twitter:title',
-            content: contactTitle || config.twitterTitle
+            content: pageTitle || config.twitterTitle
           },
           {
             name: 'twitter:description',

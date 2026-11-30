@@ -7,6 +7,9 @@ export default {
   ui,
   language: 'language',
   back: 'Back to Home',
+  calendar: {
+    pageTitle: () => 'Calendar | Victor Aurélio'
+  },
   contact: {
     pageTitle: () => 'Contact | Victor Aurélio',
     title: 'Contact Me',

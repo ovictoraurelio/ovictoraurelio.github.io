@@ -8,6 +8,9 @@ export default {
   ui,
   language: 'idioma',
   back: 'Voltar para Início',
+  calendar: {
+    pageTitle: () => 'Agenda | Victor Aurélio'
+  },
   contact: {
     pageTitle: () => 'Contato | Victor Aurélio',
     title: 'Entre em Contato',
