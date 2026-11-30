@@ -73,6 +73,78 @@ const fillContactForm = async (page, data) => {
     .fill(data.message)
 }
 
+const tabTo = async (page, selector) => {
+  for (let count = 0; count < 40; count += 1) {
+    if (await page.evaluate((value) => document.activeElement.matches(value), selector)) return
+    await page.keyboard.press('Tab')
+  }
+  throw new Error(`Keyboard did not reach ${selector}`)
+}
+
+const settledContactFocus = async (page) => {
+  await page.evaluate(() => new Promise((resolve, reject) => {
+    const start = performance.now()
+    let previous = ''
+    let stable = 0
+    const frame = () => {
+      const field = document.activeElement.getBoundingClientRect()
+      const current = JSON.stringify([scrollX, scrollY, field.x, field.y, field.width, field.height])
+      stable = current === previous ? stable + 1 : 0
+      previous = current
+      if (stable >= 12 && performance.now() - start >= 500) return resolve()
+      if (performance.now() - start > 5000) return reject(new Error('Contact focus scroll did not settle'))
+      requestAnimationFrame(frame)
+    }
+    requestAnimationFrame(frame)
+  }))
+  return page.evaluate(() => {
+    const field = document.activeElement
+    const label = field.labels[0]
+    const rect = (element) => {
+      const r = element.getBoundingClientRect()
+      return { x: r.x, y: r.y, right: r.right, bottom: r.bottom, width: r.width, height: r.height }
+    }
+    const r = rect(field)
+    const l = rect(label)
+    const style = getComputedStyle(field)
+    const outset = parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset)
+    const indicator = { x: r.x - outset, y: r.y - outset, right: r.right + outset, bottom: r.bottom + outset }
+    const hit = (element, box) => document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2) === element
+    let clipped = false
+    for (let parent = field.parentElement; parent; parent = parent.parentElement) {
+      const css = getComputedStyle(parent)
+      const box = rect(parent)
+      if (/(hidden|clip|auto|scroll)/.test(css.overflowX) && (indicator.x < box.x || indicator.right > box.right)) clipped = true
+      if (/(hidden|clip|auto|scroll)/.test(css.overflowY) && (indicator.y < box.y || indicator.bottom > box.bottom)) clipped = true
+    }
+    return {
+      id: field.id, field: r, label: l, indicator,
+      headerBottom: document.querySelector('.site-header').getBoundingClientRect().bottom,
+      viewport: { width: innerWidth, height: innerHeight },
+      fieldHit: hit(field, r), labelHit: hit(label, l), clipped,
+      focusVisible: field.matches(':focus-visible'), outlineStyle: style.outlineStyle,
+      outlineWidth: parseFloat(style.outlineWidth),
+      overflow: document.documentElement.scrollWidth > innerWidth
+    }
+  })
+}
+
+const expectContactFocusVisible = (geometry) => {
+  expect(geometry.focusVisible).toBe(true)
+  expect(geometry.outlineStyle).toBe('solid')
+  expect(geometry.outlineWidth).toBeGreaterThan(0)
+  for (const box of [geometry.field, geometry.label, geometry.indicator]) {
+    expect(box.y).toBeGreaterThanOrEqual(geometry.headerBottom)
+    expect(box.bottom).toBeLessThanOrEqual(geometry.viewport.height)
+    expect(box.x).toBeGreaterThanOrEqual(0)
+    expect(box.right).toBeLessThanOrEqual(geometry.viewport.width)
+  }
+  expect(geometry.fieldHit).toBe(true)
+  expect(geometry.labelHit).toBe(true)
+  expect(geometry.clipped).toBe(false)
+  expect(geometry.overflow).toBe(false)
+}
+
 const createDesktopPage = async (page) => {
   const browser = page.context().browser()
   const desktopContext = await browser.newContext({
@@ -491,12 +563,49 @@ test.describe('victoraurelio.com', () => {
       requestCount += 1
       return route.fulfill({ contentType: 'application/json', body: '{}' })
     })
-    await page.locator('button[type="submit"]').click()
-    await expect(page.locator('#name')).toBeFocused()
-    expect(
-      await page.locator('#name').evaluate((field) => field.validationMessage)
-    ).not.toBe('')
-    expect(requestCount).toBe(0)
+    for (const locale of ['pt', 'en']) {
+      for (const width of [390, 320, 768, 1440]) {
+        await page.setViewportSize({ width, height: width === 1440 ? 1000 : 844 })
+        await page.goto('/')
+        await page.getByRole('button', { name: locale === 'pt' ? 'Português' : 'English', exact: true }).click()
+        if (width <= 800) {
+          await tabTo(page, '.menu-toggle')
+          await page.keyboard.press('Enter')
+        }
+        await tabTo(page, 'a[href="/contact"]')
+        await page.keyboard.press('Enter')
+        await expect(page.locator('.contact-form')).toBeVisible()
+        await tabTo(page, '.contact-form button[type="submit"]')
+        await page.keyboard.press('Enter')
+        await expect(page.locator('#name')).toBeFocused()
+        expect(await page.locator('#name').evaluate((field) => field.validity.valueMissing && !!field.validationMessage)).toBe(true)
+        const empty = await settledContactFocus(page)
+        await test.info().attach(`native-empty-${locale}-${width}`, { body: JSON.stringify(empty, null, 2), contentType: 'application/json' })
+        expectContactFocusVisible(empty)
+        expect(requestCount).toBe(0)
+
+        await page.keyboard.type('Local Fixture')
+        await page.keyboard.press('Tab')
+        await page.keyboard.type('5550100')
+        await page.keyboard.press('Tab')
+        await page.keyboard.type('contact.example.invalid')
+        await page.keyboard.press('Tab')
+        await page.keyboard.type('Local validation regression')
+        await page.keyboard.press('Tab')
+        await expect(page.locator('button[type="submit"]')).toBeFocused()
+        await page.keyboard.press('Enter')
+        await expect(page.locator('#email')).toBeFocused()
+        expect(await page.locator('#email').evaluate((field) => field.validity.typeMismatch && !!field.validationMessage)).toBe(true)
+        const invalidEmail = await settledContactFocus(page)
+        await test.info().attach(`native-email-${locale}-${width}`, { body: JSON.stringify(invalidEmail, null, 2), contentType: 'application/json' })
+        expectContactFocusVisible(invalidEmail)
+        await expect(page.locator('#name')).toHaveValue('Local Fixture')
+        await expect(page.locator('#phone')).toHaveValue('5550100')
+        await expect(page.locator('#message')).toHaveValue('Local validation regression')
+        await expect(page.locator('.form-status.error')).toHaveCount(0)
+        expect(requestCount).toBe(0)
+      }
+    }
 
     await fillContactForm(page, {
       name: 'a'.repeat(130),
