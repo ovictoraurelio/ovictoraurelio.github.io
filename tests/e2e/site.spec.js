@@ -711,6 +711,19 @@ test.describe('victoraurelio.com', () => {
       requestCount += 1
       return route.fulfill({ contentType: 'application/json', body: '{}' })
     })
+    await page.addInitScript(() => {
+      window.contactValidationEvents = []
+      for (const type of ['invalid', 'submit']) {
+        document.addEventListener(type, (event) => {
+          if (!event.target.closest('.contact-form')) return
+          window.contactValidationEvents.push({
+            type, id: event.target.id, trusted: event.isTrusted,
+            defaultPrevented: event.defaultPrevented,
+            at: new Date().toISOString()
+          })
+        }, true)
+      }
+    })
     const cdp = await page.context().newCDPSession(page)
     const captureValidation = async (state) => {
       const calls = []
@@ -737,7 +750,12 @@ test.describe('victoraurelio.com', () => {
         messages: [...form.querySelectorAll('.field-error,.form-status')].map((message) => ({
           id: message.id, text: message.textContent.trim()
         })),
-        focus: document.activeElement.id
+        focus: document.activeElement.id,
+        events: window.contactValidationEvents,
+        at: new Date().toISOString(),
+        viewport: { width: innerWidth, height: innerHeight },
+        fonts: { family: getComputedStyle(form).fontFamily,
+          loaded: [...document.fonts].map((font) => ({ family: font.family, status: font.status })) }
       }))
       const { root } = await call('DOM.getDocument', { depth: 0 })
       const ax = []
@@ -755,7 +773,7 @@ test.describe('victoraurelio.com', () => {
         expect(input.role.value).toBe('textbox')
         expect(input.name.value).toBe(field.label)
         const invalid = input.properties?.find((property) => property.name === 'invalid')
-        ax.push({ id: field.id, backendDOMNodeId: node.backendNodeId, nodeId: input.nodeId,
+        ax.push({ id: field.id, role: input.role, name: input.name, backendDOMNodeId: node.backendNodeId, nodeId: input.nodeId,
           invalid: invalid ? { present: true, raw: invalid.value } : { present: false, raw: null },
           description: Object.hasOwn(input, 'description') ? { present: true, raw: input.description } : { present: false, raw: null }
         })
@@ -767,11 +785,23 @@ test.describe('victoraurelio.com', () => {
         const invalid = matches[0].properties?.find((property) => property.name === 'invalid')
         expect(invalid ? { present: true, raw: invalid.value } : { present: false, raw: null }).toEqual(field.invalid)
       }
-      await test.info().attach(`validation-${state}`, { body: JSON.stringify({ state, dom, ax, calls }, null, 2), contentType: 'application/json' })
+      await test.info().attach(`validation-${state}`, { body: JSON.stringify({ state, dom, ax, calls, requestCount }, null, 2), contentType: 'application/json' })
       return { dom, ax }
     }
     const expectInvalid = (state, id, value) => {
       expect(state.ax.find((field) => field.id === id).invalid).toEqual({ present: true, raw: { type: 'token', value } })
+    }
+    const expectNativeState = (state, invalidIds) => {
+      for (const field of state.dom.fields) {
+        const invalid = invalidIds.includes(field.id)
+        expect.soft(field.ariaInvalid, `${field.id} authored invalid after native rejection`).toEqual({ present: invalid, value: invalid ? 'true' : null })
+        expect.soft(state.ax.find((item) => item.id === field.id).invalid, `${field.id} AX invalid after native rejection`).toEqual({ present: true, raw: { type: 'token', value: invalid ? 'true' : 'false' } })
+        expect(field.validity.valid).toBe(!invalid)
+      }
+    }
+    const captureAppearance = async (state, width) => {
+      if (![390, 1440].includes(width)) return
+      await test.info().attach(state, { body: await page.screenshot(), contentType: 'image/png' })
     }
     try {
       await cdp.send('DOM.enable')
@@ -789,7 +819,10 @@ test.describe('victoraurelio.com', () => {
           await page.keyboard.press('Enter')
           await expect(page.locator('.contact-form')).toBeVisible()
           const initial = await captureValidation(`initial-${locale}-${width}`)
-          for (const field of initial.dom.fields) expectInvalid(initial, field.id, 'false')
+          for (const field of initial.dom.fields) {
+            expectInvalid(initial, field.id, 'false')
+            expect(field.ariaInvalid).toEqual({ present: false, value: null })
+          }
           expect(initial.dom.messages).toEqual([])
           await tabTo(page, '.contact-form button[type="submit"]')
           await page.keyboard.press('Enter')
@@ -798,16 +831,27 @@ test.describe('victoraurelio.com', () => {
           const empty = await settledContactFocus(page)
           await test.info().attach(`native-empty-${locale}-${width}`, { body: JSON.stringify(empty, null, 2), contentType: 'application/json' })
           expectContactFocusVisible(empty)
-          await captureValidation(`empty-${locale}-${width}`)
+          const rejected = await captureValidation(`empty-${locale}-${width}`)
+          expect(rejected.dom.events.map((event) => [event.type, event.id, event.trusted, event.defaultPrevented])).toEqual(['name', 'phone', 'email', 'message'].map((id) => ['invalid', id, true, false]))
+          expect(rejected.dom.fields.every((field) => field.validity.valueMissing && !!field.validationMessage)).toBe(true)
+          expectNativeState(rejected, ['name', 'phone', 'email', 'message'])
+          await captureAppearance(`empty-appearance-${locale}-${width}`, width)
           expect(requestCount).toBe(0)
 
           await page.keyboard.type('Local Fixture')
+          const nameCorrected = await captureValidation(`name-corrected-${locale}-${width}`)
+          expectNativeState(nameCorrected, ['phone', 'email', 'message'])
+          expectContactFocusVisible(await settledContactFocus(page))
+          await captureAppearance(`name-corrected-appearance-${locale}-${width}`, width)
           await page.keyboard.press('Tab')
           await page.keyboard.type('5550100')
+          expectNativeState(await captureValidation(`phone-corrected-${locale}-${width}`), ['email', 'message'])
           await page.keyboard.press('Tab')
           await page.keyboard.type('contact.example.invalid')
+          expectNativeState(await captureValidation(`email-still-invalid-${locale}-${width}`), ['email', 'message'])
           await page.keyboard.press('Tab')
           await page.keyboard.type('Local validation regression')
+          expectNativeState(await captureValidation(`message-corrected-${locale}-${width}`), ['email'])
           await page.keyboard.press('Tab')
           await expect(page.locator('button[type="submit"]')).toBeFocused()
           await page.keyboard.press('Enter')
@@ -829,11 +873,13 @@ test.describe('victoraurelio.com', () => {
           await page.keyboard.press('ControlOrMeta+A')
           await page.keyboard.type('contact@example.invalid')
           const corrected = await captureValidation(`corrected-${locale}-${width}`)
+          expectNativeState(corrected, [])
           expectInvalid(corrected, 'email', 'false')
           expect(corrected.dom.fields.every((field) => field.validity.valid && !field.validity.customError && field.validationMessage === '')).toBe(true)
           expect(corrected.dom.messages).toEqual([])
           await tabTo(page, '.contact-form button[type="submit"]')
           const afterBlur = await captureValidation(`after-blur-${locale}-${width}`)
+          expect(afterBlur.dom.events.filter((event) => event.type === 'submit')).toEqual([])
           expectInvalid(afterBlur, 'email', 'false')
           expect(afterBlur.dom.fields.map((field) => field.value)).toEqual(['Local Fixture', '5550100', 'contact@example.invalid', 'Local validation regression'])
           expect(afterBlur.dom.fields.every((field) => field.validity.valid && !field.validity.customError && field.describedby === null)).toBe(true)
@@ -872,6 +918,18 @@ test.describe('victoraurelio.com', () => {
       expect(edited.dom.messages).toEqual([])
       expect(edited.dom.fields.map((field) => field.value)).toEqual(['Local Fixture', '(11) 98888-1234', 'contact@example.invalid', 'Mensagem de teste do e2e'])
       expect(requestCount).toBe(0)
+      await tabTo(page, '.contact-form button[type="submit"]')
+      await page.keyboard.press('Enter')
+      await expect(page.locator('.form-status.success')).toBeVisible()
+      const reset = await captureValidation('success-reset')
+      expect(requestCount).toBe(1)
+      expect(reset.dom.events.filter((event) => event.type === 'submit')).toHaveLength(2)
+      for (const field of reset.dom.fields) {
+        expect(field.value).toBe('')
+        expect(field.ariaInvalid).toEqual({ present: false, value: null })
+        expect(field.describedby).toBe(null)
+        expectInvalid(reset, field.id, 'false')
+      }
     } finally {
       await cdp.detach()
     }

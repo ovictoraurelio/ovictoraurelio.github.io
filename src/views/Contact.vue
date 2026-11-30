@@ -25,7 +25,9 @@
       <form
         class="contact-form"
         @submit.prevent="submitForm"
-        @input="validationErrorKey = null">
+        @invalid.capture="recordNativeInvalid"
+        @input="updateValidation"
+        @reset="resetValidation">
         <p class="form-hint">{{ $t('ui.contact.hint') }}</p>
         <fieldset :disabled="isSubmitting">
           <div class="form-row">
@@ -38,7 +40,11 @@
                 type="text"
                 autocomplete="name"
                 :placeholder="$t('contact.form.namePlaceholder')"
-                :aria-invalid="validationField === 'name' ? true : undefined"
+                :aria-invalid="
+                  validationField === 'name' || nativeInvalidFields.name
+                    ? true
+                    : undefined
+                "
                 :aria-describedby="
                   validationField === 'name' ? 'field-error' : undefined
                 "
@@ -60,7 +66,11 @@
                 type="tel"
                 autocomplete="tel"
                 :placeholder="$t('contact.form.phonePlaceholder')"
-                :aria-invalid="validationField === 'phone' ? true : undefined"
+                :aria-invalid="
+                  validationField === 'phone' || nativeInvalidFields.phone
+                    ? true
+                    : undefined
+                "
                 :aria-describedby="
                   validationField === 'phone' ? 'field-error' : undefined
                 "
@@ -83,7 +93,11 @@
               type="email"
               autocomplete="email"
               :placeholder="$t('contact.form.emailPlaceholder')"
-              :aria-invalid="validationField === 'email' ? true : undefined"
+              :aria-invalid="
+                validationField === 'email' || nativeInvalidFields.email
+                  ? true
+                  : undefined
+              "
               :aria-describedby="
                 validationField === 'email' ? 'field-error' : undefined
               "
@@ -104,7 +118,11 @@
               name="message"
               rows="5"
               :placeholder="$t('contact.form.messagePlaceholder')"
-              :aria-invalid="validationField === 'message' ? true : undefined"
+              :aria-invalid="
+                validationField === 'message' || nativeInvalidFields.message
+                  ? true
+                  : undefined
+              "
               :aria-describedby="
                 validationField === 'message' ? 'field-error' : undefined
               "
@@ -255,7 +273,8 @@ export default {
       },
       isSubmitting: false,
       formStatus: null,
-      validationErrorKey: null
+      validationErrorKey: null,
+      nativeInvalidFields: {}
     }
   },
   computed: {
@@ -268,6 +287,20 @@ export default {
     }
   },
   methods: {
+    recordNativeInvalid(event) {
+      this.nativeInvalidFields[event.target.name] = true
+    },
+    updateValidation(event) {
+      this.validationErrorKey = null
+      const field = event.target
+      if (Object.hasOwn(this.nativeInvalidFields, field.name)) {
+        this.nativeInvalidFields[field.name] = !field.validity.valid
+      }
+    },
+    resetValidation() {
+      this.validationErrorKey = null
+      this.nativeInvalidFields = {}
+    },
     async submitForm() {
       if (this.isSubmitting) return
       this.formStatus = null
@@ -294,6 +327,7 @@ export default {
         const hasSucceeded = response?.ok
 
         if (hasSucceeded) {
+          this.resetValidation()
           this.formStatus = {
             type: 'success',
             message: this.$t('contact.form.successMessage')
