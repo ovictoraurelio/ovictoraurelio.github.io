@@ -107,6 +107,16 @@ export default {
     archive: 'PROJECTS ALONG THE WAY',
     open: 'Explore project',
     details: 'Project details',
+    search: 'Search projects',
+    searchHint: 'Search all eleven projects by name, topic or technology.',
+    clearSearch: 'Clear search',
+    results: ({ named, plural }) =>
+      plural([
+        'No projects found.',
+        `${named('count')} project found.`,
+        `${named('count')} projects found.`
+      ]),
+    emptySearch: 'Try another term or clear the search.',
     more: 'View all projects',
     less: 'Show selection'
   },

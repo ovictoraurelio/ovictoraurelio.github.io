@@ -6,6 +6,18 @@ const MOBILE_USER_AGENT =
 const DESKTOP_USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36'
 
+const blockExternalServices = async (context) => {
+  await context.routeWebSocket('**/*', (socket) => socket.close())
+  await context.route('**/*', (route) => {
+    const url = new URL(route.request().url())
+    if (url.hostname === 'fonts.googleapis.com')
+      return route.fulfill({ contentType: 'text/css', body: '' })
+    return url.origin === new URL(BASE_URL).origin
+      ? route.continue()
+      : route.abort()
+  })
+}
+
 const enableConsentByDefault = async (page) => {
   await page.addInitScript(() => {
     document.cookie =
@@ -152,6 +164,7 @@ const createDesktopPage = async (page) => {
     userAgent: DESKTOP_USER_AGENT,
     viewport: { width: 1280, height: 900 }
   })
+  await blockExternalServices(desktopContext)
   const desktopPage = await desktopContext.newPage()
   await desktopPage.addInitScript(() => {
     document.cookie =
@@ -171,6 +184,7 @@ const createMobilePage = async (page) => {
     hasTouch: true,
     deviceScaleFactor: 2
   })
+  await blockExternalServices(mobileContext)
   const mobilePage = await mobileContext.newPage()
   await mobilePage.addInitScript(() => {
     document.cookie =
@@ -197,15 +211,8 @@ const mockRoam = async (page) => {
 }
 
 test.describe('victoraurelio.com', () => {
-  test.beforeEach(async ({ page }) => {
-    await page.route('**/*', (route) => {
-      const url = new URL(route.request().url())
-      if (url.hostname === 'fonts.googleapis.com')
-        return route.fulfill({ contentType: 'text/css', body: '' })
-      return ['127.0.0.1', 'localhost'].includes(url.hostname)
-        ? route.continue()
-        : route.abort()
-    })
+  test.beforeEach(async ({ context }) => {
+    await blockExternalServices(context)
   })
 
   for (const [initialLocale, policy] of ['pt', 'en'].flatMap((locale) =>

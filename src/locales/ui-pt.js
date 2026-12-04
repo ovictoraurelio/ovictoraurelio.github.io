@@ -104,6 +104,16 @@ export default {
     archive: 'PROJETO DA TRAJETÓRIA',
     open: 'Explorar projeto',
     details: 'Detalhes do projeto',
+    search: 'Buscar projetos',
+    searchHint: 'Busque por nome, tema ou tecnologia nos onze projetos.',
+    clearSearch: 'Limpar busca',
+    results: ({ named, plural }) =>
+      plural([
+        'Nenhum projeto encontrado.',
+        `${named('count')} projeto encontrado.`,
+        `${named('count')} projetos encontrados.`
+      ]),
+    emptySearch: 'Tente outro termo ou limpe a busca.',
     more: 'Ver todos os projetos',
     less: 'Mostrar seleção'
   },

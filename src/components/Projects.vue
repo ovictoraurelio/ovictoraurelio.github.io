@@ -11,7 +11,45 @@
         </div>
         <p>{{ $t('ui.projects.intro') }}</p>
       </div>
-      <div class="project-grid">
+      <div class="project-search">
+        <label for="project-search">{{ $t('ui.projects.search') }}</label>
+        <p id="project-search-hint">{{ $t('ui.projects.searchHint') }}</p>
+        <div class="project-search-controls">
+          <input
+            id="project-search"
+            ref="projectSearch"
+            v-model="searchQuery"
+            type="search"
+            aria-describedby="project-search-hint"
+            aria-controls="project-results" />
+          <button
+            v-if="searchQuery && visibleProjects.length"
+            class="button button-outline"
+            type="button"
+            @click="clearSearch">
+            {{ $t('ui.projects.clearSearch') }}
+          </button>
+        </div>
+        <p class="project-search-status" role="status" aria-atomic="true">
+          {{
+            normalizedQuery
+              ? $t('ui.projects.results', visibleProjects.length)
+              : ''
+          }}
+        </p>
+      </div>
+      <div
+        v-if="normalizedQuery && !visibleProjects.length"
+        class="project-search-empty">
+        <p>{{ $t('ui.projects.emptySearch') }}</p>
+        <button
+          class="button button-outline"
+          type="button"
+          @click="clearSearch">
+          {{ $t('ui.projects.clearSearch') }}
+        </button>
+      </div>
+      <div id="project-results" class="project-grid">
         <article
           v-for="(project, index) in visibleProjects"
           :key="project.projectId"
@@ -60,7 +98,7 @@
           </div>
         </article>
       </div>
-      <div class="projects-more">
+      <div v-if="!normalizedQuery" class="projects-more">
         <button
           class="button button-outline"
           type="button"
@@ -78,10 +116,21 @@
 <script>
 import AppIcon from './AppIcon.vue'
 
+const normalizeSearch = (text) =>
+  text
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim()
+
 export default {
   components: { AppIcon },
-  data: () => ({ expandedItems: new Set(), showAll: false }),
+  data: () => ({ expandedItems: new Set(), showAll: false, searchQuery: '' }),
   computed: {
+    normalizedQuery() {
+      return normalizeSearch(this.searchQuery)
+    },
     projects() {
       const items = this.$tm('projects.items') || []
       return Object.values(items)
@@ -94,6 +143,15 @@ export default {
         })
     },
     visibleProjects() {
+      if (this.normalizedQuery) {
+        return this.projects.filter((project) => {
+          // Only bundled, authored HTML is stripped. The query stays plain text.
+          const details = project.content.replace(/<[^>]*>/g, ' ')
+          return normalizeSearch(
+            [project.title, project.subtitle, details].join(' ')
+          ).includes(this.normalizedQuery)
+        })
+      }
       if (this.showAll) return this.projects
       const featuredUrls = [
         'https://absens.com.br',
@@ -106,6 +164,10 @@ export default {
     }
   },
   methods: {
+    clearSearch() {
+      this.searchQuery = ''
+      this.$refs.projectSearch.focus()
+    },
     toggleDescription(id) {
       if (this.expandedItems.has(id)) this.expandedItems.delete(id)
       else this.expandedItems.add(id)
@@ -113,3 +175,50 @@ export default {
   }
 }
 </script>
+
+<style scoped>
+.project-search {
+  margin-bottom: 24px;
+}
+.project-search label {
+  display: block;
+  font-weight: 500;
+}
+#project-search-hint,
+.project-search-status,
+.project-search-empty p {
+  color: var(--muted);
+  font-size: 14px;
+}
+.project-search-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 12px;
+}
+.project-search input {
+  flex: 1 1 240px;
+  min-width: 0;
+  width: 100%;
+  min-height: 48px;
+  padding: 10px 14px;
+  border: 1px solid var(--muted);
+  border-radius: var(--radius);
+  color: var(--ink);
+  background: var(--surface);
+  scroll-margin-block: 120px;
+}
+.project-search-status {
+  min-height: 1.6em;
+  margin-top: 12px;
+}
+.project-search-empty {
+  padding: 24px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.project-search-empty .button {
+  margin-top: 16px;
+}
+</style>
