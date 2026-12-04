@@ -91,8 +91,8 @@ const historyState = (page) => page.evaluate(() => ({
 }))
 
 const expectPageIdentity = async (page) => {
-  // The accepted baseline has no canonical tag; permalinks must not create one.
-  await expect(page.locator('link[rel="canonical"]')).toHaveCount(0)
+  await expect(page.locator('link[rel~="canonical"]')).toHaveCount(1)
+  await expect(page.locator('head link[rel~="canonical"]')).toHaveAttribute('href', publicOrigin + '/')
   await expect(page.locator('meta[property="og:url"]')).toHaveAttribute('content', publicOrigin + '/')
   await expect(page.locator('meta[name="twitter:url"]')).toHaveAttribute('content', publicOrigin + '/')
 }
@@ -233,6 +233,7 @@ for (const locale of ['pt', 'en']) {
           await clean.goto(new URL(copied).pathname + new URL(copied).hash)
           await expectTarget(clean)
           await expect(clean.locator('html')).toHaveAttribute('lang', locale === 'pt' ? 'en' : 'pt-BR')
+          await expectPageIdentity(clean)
         } finally {
           await cleanContext.close()
         }

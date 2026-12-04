@@ -21,26 +21,26 @@ import trackingPlugin from './plugins/tracking'
 const DEFAULT_LOCALE = 'pt'
 const SUPPORTED_LOCALES = new Set(['en', 'pt'])
 const PAGE_METADATA = [
-  { component: Home, sharingUrl: 'https://victoraurelio.com/' },
+  { component: Home, url: 'https://victoraurelio.com/' },
   {
     component: Contact,
     titleKey: 'contact.pageTitle',
-    sharingUrl: 'https://victoraurelio.com/contact'
+    url: 'https://victoraurelio.com/contact'
   },
   {
     component: Calendar,
     titleKey: 'calendar.pageTitle',
-    sharingUrl: 'https://victoraurelio.com/calendar'
+    url: 'https://victoraurelio.com/calendar'
   },
   {
     component: Privacy,
     titleKey: 'privacy.pageTitle',
-    sharingUrl: 'https://victoraurelio.com/privacy'
+    url: 'https://victoraurelio.com/privacy'
   },
   {
     component: Terms,
     titleKey: 'terms.pageTitle',
-    sharingUrl: 'https://victoraurelio.com/terms'
+    url: 'https://victoraurelio.com/terms'
   }
 ]
 
@@ -195,11 +195,12 @@ export const createApp = ViteSSG(
         htmlAttrs: {
           lang: config.htmlLang
         },
+        link: page ? [{ rel: 'canonical', href: page.url }] : [],
         meta: [
           ...(page
             ? [
-                { property: 'og:url', content: page.sharingUrl },
-                { name: 'twitter:url', content: page.sharingUrl }
+                { property: 'og:url', content: page.url },
+                { name: 'twitter:url', content: page.url }
               ]
             : []),
           {

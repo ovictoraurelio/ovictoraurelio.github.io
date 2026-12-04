@@ -50,6 +50,11 @@ test.beforeEach(async ({ context }) => {
 })
 
 const expectSharing = async (page, representative) => {
+  const canonical = page.locator('link[rel~="canonical"]')
+  await expect(canonical).toHaveCount(representative ? 1 : 0)
+  await expect(page.locator('head link[rel~="canonical"]')).toHaveCount(representative ? 1 : 0)
+  if (representative)
+    await expect(canonical).toHaveAttribute('href', publicOrigin + representative)
   for (const [key, namespace] of [['og:url', 'property'], ['twitter:url', 'name']]) {
     const tags = page.locator(`head meta[property="${key}"], head meta[name="${key}"]`)
     await expect(tags).toHaveCount(representative ? 1 : 0)
@@ -59,6 +64,15 @@ const expectSharing = async (page, representative) => {
       await expect(tags).not.toHaveAttribute(namespace === 'name' ? 'property' : 'name')
     }
   }
+  await test.info().attach('browser-page-identity', {
+    body: JSON.stringify(await page.evaluate(() => ({
+      url: location.href,
+      lang: document.documentElement.lang,
+      title: document.title,
+      canonical: [...document.querySelectorAll('link[rel~="canonical"]')].map((tag) => tag.outerHTML),
+      sharing: [...document.querySelectorAll('meta[property="og:url"], meta[name="twitter:url"]')].map((tag) => tag.outerHTML)
+    })), null, 2), contentType: 'application/json'
+  })
 }
 
 const expectLocalizedHead = async (page, locale, pageKey) => {
@@ -73,7 +87,7 @@ const expectLocalizedHead = async (page, locale, pageKey) => {
   }
 }
 
-test('SSG: os 12 HTMLs já contêm as identidades públicas antes da hidratação', async ({ page }) => {
+test('SSG: os 12 HTMLs já contêm canonical e identidades públicas antes da hidratação', async ({ page }) => {
   const matrix = []
   for (const [route, representative, pageKey] of pages) {
     const artifact = path.resolve('dist', route === '/' ? 'index.html' : `${route.slice(1)}.html`)
@@ -86,6 +100,8 @@ test('SSG: os 12 HTMLs já contêm as identidades públicas antes da hidrataçã
         .map((tag) => ({ property: tag.getAttribute('property'), name: tag.getAttribute('name'), content: tag.content }))
       return {
         sharing,
+        canonical: [...doc.querySelectorAll('link[rel~="canonical"]')]
+          .map((tag) => ({ href: tag.getAttribute('href'), parent: tag.parentElement.tagName })),
         title: doc.title,
         titleCount: doc.head.querySelectorAll('title').length,
         lang: doc.documentElement.lang,
@@ -95,6 +111,9 @@ test('SSG: os 12 HTMLs já contêm as identidades públicas antes da hidrataçã
       }
     }, html)
     matrix.push({ route, artifact, representative: publicOrigin + representative, ...head })
+    expect.soft(head.canonical, route).toEqual([
+      { href: publicOrigin + representative, parent: 'HEAD' }
+    ])
     expect.soft(head.sharing, route).toEqual([
       { property: 'og:url', name: null, content: publicOrigin + representative },
       { property: null, name: 'twitter:url', content: publicOrigin + representative }
@@ -114,7 +133,7 @@ test('navegador: páginas e aliases mantêm a identidade em PT/EN e query/hash',
     document.cookie = 'cookiesAccepted=true; path=/; SameSite=Lax'
   })
   for (const [index, [route, representative, pageKey]] of pages.entries()) {
-    const suffix = index % 3 === 1 ? '?ref=sharing#main-content' : ''
+    const suffix = index % 3 === 1 ? '?ref=sharing&lang=en#main-content' : ''
     await page.goto(route + suffix)
     const locale = index % 2 === 0 ? 'pt' : 'en'
     await page.getByRole('button', { name: locale === 'pt' ? 'Português' : 'English', exact: true }).click()
@@ -135,12 +154,22 @@ test('navegador: transições, histórico, idioma, reload e retirada em página 
   await page.locator('.header-contact').click()
   await expectSharing(page, '/contact')
   await expectLocalizedHead(page, 'en', 'contact')
+  for (const alias of ['/contato?lang=pt#main-content', '/mensagem?lang=en#main-content']) {
+    await page.evaluate((url) => document.querySelector('#app').__vue_app__.config.globalProperties.$router.push(url), alias)
+    await expectSharing(page, '/contact')
+    await expectLocalizedHead(page, 'en', 'contact')
+  }
   await page.locator('.meeting-note a[href="/calendar"]').click()
   await expectSharing(page, '/calendar')
   await page.goBack()
   await expectSharing(page, '/contact')
   await page.goForward()
   await expectSharing(page, '/calendar')
+  for (const alias of ['/agenda?lang=pt#main-content', '/calendario?lang=en#main-content']) {
+    await page.evaluate((url) => document.querySelector('#app').__vue_app__.config.globalProperties.$router.push(url), alias)
+    await expectSharing(page, '/calendar')
+    await expectLocalizedHead(page, 'en', 'calendar')
+  }
   await page.getByRole('button', { name: 'Português', exact: true }).click()
   await expectLocalizedHead(page, 'pt', 'calendar')
   await expectSharing(page, '/calendar')
@@ -164,6 +193,10 @@ test('navegador: transições, histórico, idioma, reload e retirada em página 
   await page.goBack()
   await expectSharing(page, '/terms')
   await page.goForward()
+  await expectSharing(page, null)
+  await page.evaluate(() => document.querySelector('#app').__vue_app__.config.globalProperties.$router.push('/__canonical-unmatched?lang=en#main-content'))
+  await expectSharing(page, null)
+  await page.goBack()
   await expectSharing(page, null)
   await page.locator('.site-header .brand').click()
   await expectSharing(page, '/')
