@@ -11,6 +11,7 @@ import en from './locales/en'
 import pt from './locales/pt'
 import { isMobile } from './utils'
 import routes from './router/routes'
+import Home from './views/Home.vue'
 import Contact from './views/Contact.vue'
 import Calendar from './views/Calendar.vue'
 import Privacy from './views/Privacy.vue'
@@ -19,11 +20,28 @@ import trackingPlugin from './plugins/tracking'
 
 const DEFAULT_LOCALE = 'pt'
 const SUPPORTED_LOCALES = new Set(['en', 'pt'])
-const PAGE_TITLE_KEYS = [
-  [Contact, 'contact.pageTitle'],
-  [Calendar, 'calendar.pageTitle'],
-  [Privacy, 'privacy.pageTitle'],
-  [Terms, 'terms.pageTitle']
+const PAGE_METADATA = [
+  { component: Home, sharingUrl: 'https://victoraurelio.com/' },
+  {
+    component: Contact,
+    titleKey: 'contact.pageTitle',
+    sharingUrl: 'https://victoraurelio.com/contact'
+  },
+  {
+    component: Calendar,
+    titleKey: 'calendar.pageTitle',
+    sharingUrl: 'https://victoraurelio.com/calendar'
+  },
+  {
+    component: Privacy,
+    titleKey: 'privacy.pageTitle',
+    sharingUrl: 'https://victoraurelio.com/privacy'
+  },
+  {
+    component: Terms,
+    titleKey: 'terms.pageTitle',
+    sharingUrl: 'https://victoraurelio.com/terms'
+  }
 ]
 
 const getBrowserLocale = () => {
@@ -167,10 +185,10 @@ export const createApp = ViteSSG(
         return
       }
 
-      const pageTitleKey = PAGE_TITLE_KEYS.find(([component]) =>
+      const page = PAGE_METADATA.find(({ component }) =>
         route.matched.some((record) => record.components.default === component)
-      )?.[1]
-      const pageTitle = pageTitleKey ? i18n.global.t(pageTitleKey) : null
+      )
+      const pageTitle = page?.titleKey ? i18n.global.t(page.titleKey) : null
 
       localizedHead.value = {
         title: pageTitle || config.ogTitle,
@@ -178,6 +196,12 @@ export const createApp = ViteSSG(
           lang: config.htmlLang
         },
         meta: [
+          ...(page
+            ? [
+                { property: 'og:url', content: page.sharingUrl },
+                { name: 'twitter:url', content: page.sharingUrl }
+              ]
+            : []),
           {
             name: 'description',
             content: config.description
