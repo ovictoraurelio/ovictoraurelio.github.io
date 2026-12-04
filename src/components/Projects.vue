@@ -52,6 +52,7 @@
       <div id="project-results" class="project-grid">
         <article
           v-for="(project, index) in visibleProjects"
+          :id="project.projectId"
           :key="project.projectId"
           class="project-card">
           <div
@@ -79,7 +80,7 @@
                 type="button"
                 :aria-label="$t('ui.projects.details') + ': ' + project.title"
                 :aria-expanded="expandedItems.has(project.projectId)"
-                :aria-controls="project.projectId"
+                :aria-controls="project.projectId + '-details'"
                 @click="toggleDescription(project.projectId)">
                 <AppIcon
                   :name="
@@ -91,10 +92,50 @@
             <!-- eslint-disable vue/no-v-html -->
             <div
               v-show="expandedItems.has(project.projectId)"
-              :id="project.projectId"
+              :id="project.projectId + '-details'"
               class="project-description"
               v-html="project.content"></div>
             <!-- eslint-enable vue/no-v-html -->
+            <div
+              v-if="expandedItems.has(project.projectId)"
+              class="project-share">
+              <button
+                class="text-link project-copy"
+                type="button"
+                :aria-label="$t('ui.projects.copyLink') + ': ' + project.title"
+                :disabled="copyFeedback.status === 'pending'"
+                @click="copyProjectLink(project)">
+                {{ $t('ui.projects.copyLink') }}
+              </button>
+              <template v-if="copyFeedback.projectId === project.projectId">
+                <p
+                  v-if="copyFeedback.status !== 'pending'"
+                  class="project-copy-status"
+                  role="status"
+                  aria-atomic="true">
+                  {{
+                    $t(
+                      copyFeedback.status === 'success'
+                        ? 'ui.projects.linkCopied'
+                        : 'ui.projects.copyFailed'
+                    )
+                  }}
+                </p>
+                <template v-if="copyFeedback.status === 'manual'">
+                  <label :for="project.projectId + '-link'">{{
+                    $t('ui.projects.manualLink')
+                  }}</label>
+                  <input
+                    :id="project.projectId + '-link'"
+                    class="project-link-input"
+                    type="text"
+                    readonly
+                    :value="copyFeedback.url"
+                    @focus="$event.target.select()"
+                    @click="$event.target.select()" />
+                </template>
+              </template>
+            </div>
           </div>
         </article>
       </div>
@@ -116,6 +157,25 @@
 <script>
 import AppIcon from './AppIcon.vue'
 
+// Public identities follow the existing project URLs, never locale or position.
+const PROJECT_IDS = {
+  'https://absens.com.br': 'project-absens',
+  'http://septomobile.com.br/nutricaototal/': 'project-nutricao-total',
+  'http://victoraurelio.com/demonstracao/energiaconsumida':
+    'project-energia-consumida',
+  'http://filme.thik.co': 'project-indica-filme',
+  'https://play.google.com/store/apps/details?id=maissangue.ifal.edu.br':
+    'project-mais-sangue',
+  'https://github.com/ovictoraurelio/neuralnetworkjs': 'project-neural-network-js',
+  'https://play.google.com/store/apps/details?id=br.com.septo.ouvidoabsoluto':
+    'project-ouvido-absoluto',
+  'http://victoraurelio.com/boutique': 'project-boutique-app',
+  'http://victoraurelio.com/boletim': 'project-boletim-ifal',
+  'https://github.com/ovictoraurelio/apiObject': 'project-apiobject',
+  'http://victoraurelio.com/cep': 'project-cep'
+}
+const PUBLIC_HOME = 'https://victoraurelio.com/'
+
 const normalizeSearch = (text) =>
   text
     .normalize('NFD')
@@ -126,7 +186,15 @@ const normalizeSearch = (text) =>
 
 export default {
   components: { AppIcon },
-  data: () => ({ expandedItems: new Set(), showAll: false, searchQuery: '' }),
+  data: () => ({
+    expandedItems: new Set(),
+    showAll: false,
+    searchQuery: '',
+    copyFeedback: {},
+    permalinkFrame: null,
+    permalinkVersion: 0,
+    removePermalinkHook: null
+  }),
   computed: {
     normalizedQuery() {
       return normalizeSearch(this.searchQuery)
@@ -135,11 +203,11 @@ export default {
       const items = this.$tm('projects.items') || []
       return Object.values(items)
         .filter((item) => item.title)
-        .map((item, index) => {
+        .map((item) => {
           const project = Object.fromEntries(
             Object.entries(item).map(([key, value]) => [key, this.$rt(value)])
           )
-          return { ...project, projectId: 'project-' + index }
+          return { ...project, projectId: PROJECT_IDS[project.url] }
         })
     },
     visibleProjects() {
@@ -163,7 +231,50 @@ export default {
         .filter(Boolean)
     }
   },
+  mounted() {
+    this.openPermalink(this.$route)
+    // afterEach also handles back/forward and explicit same-URL navigation.
+    this.removePermalinkHook = this.$router.afterEach((to, from, failure) => {
+      if (!failure || to.fullPath === from.fullPath) this.openPermalink(to)
+    })
+  },
+  beforeUnmount() {
+    this.permalinkVersion += 1
+    this.removePermalinkHook?.()
+    cancelAnimationFrame(this.permalinkFrame)
+  },
   methods: {
+    async openPermalink(route) {
+      const version = ++this.permalinkVersion
+      cancelAnimationFrame(this.permalinkFrame)
+      if (!['/', '/home'].includes(route.path)) return
+      const project = this.projects.find(
+        (item) => '#' + item.projectId === route.hash
+      )
+      if (!project) return
+      this.searchQuery = ''
+      this.showAll = true
+      this.expandedItems.add(project.projectId)
+      await this.$nextTick()
+      if (version !== this.permalinkVersion) return
+      this.permalinkFrame = requestAnimationFrame(() => {
+        // Let the router finish its own scroll before positioning the card.
+        document.getElementById(project.projectId)?.scrollIntoView({
+          block: 'start',
+          behavior: 'instant'
+        })
+      })
+    },
+    async copyProjectLink(project) {
+      const url = PUBLIC_HOME + '#' + project.projectId
+      this.copyFeedback = { projectId: project.projectId, status: 'pending', url }
+      try {
+        await navigator.clipboard.writeText(url)
+        this.copyFeedback.status = 'success'
+      } catch (_error) {
+        this.copyFeedback.status = 'manual'
+      }
+    },
     clearSearch() {
       this.searchQuery = ''
       this.$refs.projectSearch.focus()
@@ -177,6 +288,41 @@ export default {
 </script>
 
 <style scoped>
+.project-card {
+  scroll-margin-top: 110px;
+}
+.project-share {
+  margin-top: 12px;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.project-copy {
+  min-height: 44px;
+  text-align: left;
+  scroll-margin-block: 120px 80px;
+}
+.project-copy:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+.project-copy-status,
+.project-share label {
+  display: block;
+  margin-top: 8px;
+  color: var(--muted);
+}
+.project-link-input {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  margin-top: 8px;
+  padding: 8px;
+  border: 1px solid var(--muted);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--ink);
+  scroll-margin-block: 120px 24px;
+}
 .project-search {
   margin-bottom: 24px;
 }

@@ -1099,7 +1099,7 @@ test.describe('victoraurelio.com', () => {
     await mobilePage
       .getByRole('button', { name: 'Detalhes do projeto: Nutrição Total' })
       .click()
-    await expect(mobilePage.locator('#project-1')).toContainText('agendamento')
+    await expect(mobilePage.locator('#project-nutricao-total-details')).toContainText('agendamento')
     await mobilePage
       .getByRole('button', { name: 'Ver todos os projetos' })
       .click()
