@@ -1,6 +1,7 @@
 /**
  * Serviço para rastreamento de navegação e envio de notificações
  */
+import { PROJECT_SEARCH_PARAM } from '../utils/project-search'
 
 const TRACKING_WEBHOOK =
   import.meta.env.VITE_TRACKING_WEBHOOK ||
@@ -39,6 +40,20 @@ const sanitizeText = (value) => {
   return value.trim().replace(/\s+/g, ' ')
 }
 
+const withoutProjectSearch = (value) => {
+  if (!value) return value
+  try {
+    const url = new URL(value, window.location.href)
+    if (!url.searchParams.has(PROJECT_SEARCH_PARAM)) return value
+    url.searchParams.delete(PROJECT_SEARCH_PARAM)
+    return value.startsWith('/') && !value.startsWith('//')
+      ? url.pathname + url.search + url.hash
+      : url.href
+  } catch (_error) {
+    return value
+  }
+}
+
 const sanitizeRoute = (route) => {
   if (!route) {
     return {
@@ -48,21 +63,30 @@ const sanitizeRoute = (route) => {
     }
   }
 
+  const query = { ...route.query }
+  delete query[PROJECT_SEARCH_PARAM]
   return {
     name: route.name || 'Não nomeada',
     params: route.params || {},
-    query: route.query || {}
+    query
   }
 }
 
 const buildRequest = (route) => {
-  const normalizedPath = normalizePath(route?.fullPath || route?.path || sanitizeText(window?.location?.pathname))
+  const normalizedPath = withoutProjectSearch(
+    normalizePath(
+      route?.fullPath || route?.path || sanitizeText(window?.location?.pathname)
+    )
+  )
   const deviceInfo = getDeviceInfo()
   const routeDetails = sanitizeRoute(route)
 
   return {
     currentPage: normalizedPath,
-    referrer: sanitizeText(document?.referrer) || sanitizeText(window?.location?.href) || 'Acesso direto',
+    referrer:
+      withoutProjectSearch(
+        sanitizeText(document?.referrer) || sanitizeText(window?.location?.href)
+      ) || 'Acesso direto',
     device: `${deviceInfo.device} - ${deviceInfo.browser}`,
     screen: deviceInfo.screen,
     timestamp: new Date().toISOString(),

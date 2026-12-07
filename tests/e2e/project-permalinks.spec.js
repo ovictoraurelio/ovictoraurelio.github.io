@@ -146,7 +146,12 @@ for (const locale of ['pt', 'en']) {
     const beforeDuplicate = await historyState(page)
     await navigate(page, target)
     await expectTarget(page)
-    expect(await historyState(page)).toEqual(beforeDuplicate)
+    const afterDuplicate = await historyState(page)
+    const clearedUrl = new URL(beforeDuplicate.url)
+    clearedUrl.searchParams.delete('projectSearch')
+    expect(afterDuplicate).toEqual({
+      ...beforeDuplicate, url: clearedUrl.href, writes: beforeDuplicate.writes + 1
+    })
     await navigate(page, '#project-cep')
     await expectTarget(page, '#project-cep', /Encontrar CEP|Find my CEP/)
     await page.goBack()

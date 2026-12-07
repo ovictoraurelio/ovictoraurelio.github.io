@@ -111,6 +111,8 @@ export default {
     linkCopied: 'Link copied.',
     copyFailed: 'Could not copy. Select the link below and copy it manually.',
     manualLink: 'Project link for manual copying',
+    copySearchLink: 'Copy search link',
+    manualSearchLink: 'Search link for manual copying',
     search: 'Search projects',
     searchHint: 'Search all eleven projects by name, topic or technology.',
     clearSearch: 'Clear search',

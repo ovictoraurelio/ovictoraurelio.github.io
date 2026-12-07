@@ -20,6 +20,7 @@
             ref="projectSearch"
             v-model="searchQuery"
             type="search"
+            :maxlength="searchLimit"
             aria-describedby="project-search-hint"
             aria-controls="project-results" />
           <button
@@ -29,6 +30,14 @@
             @click="clearSearch">
             {{ $t('ui.projects.clearSearch') }}
           </button>
+          <button
+            v-if="normalizedQuery"
+            class="button button-outline"
+            type="button"
+            :disabled="copyFeedback.status === 'pending'"
+            @click="copySearchLink">
+            {{ $t('ui.projects.copySearchLink') }}
+          </button>
         </div>
         <p class="project-search-status" role="status" aria-atomic="true">
           {{
@@ -37,6 +46,34 @@
               : ''
           }}
         </p>
+        <div v-if="copyFeedback.projectId === 'search'" class="project-share">
+          <p
+            v-if="copyFeedback.status !== 'pending'"
+            class="project-copy-status search-copy-status"
+            role="status"
+            aria-atomic="true">
+            {{
+              $t(
+                copyFeedback.status === 'success'
+                  ? 'ui.projects.linkCopied'
+                  : 'ui.projects.copyFailed'
+              )
+            }}
+          </p>
+          <template v-if="copyFeedback.status === 'manual'">
+            <label for="project-search-link">{{
+              $t('ui.projects.manualSearchLink')
+            }}</label>
+            <input
+              id="project-search-link"
+              class="project-link-input"
+              type="text"
+              readonly
+              :value="copyFeedback.url"
+              @focus="$event.target.select()"
+              @click="$event.target.select()" />
+          </template>
+        </div>
       </div>
       <div
         v-if="normalizedQuery && !visibleProjects.length"
@@ -156,6 +193,12 @@
 
 <script>
 import AppIcon from './AppIcon.vue'
+import {
+  PROJECT_SEARCH_PARAM,
+  PROJECT_SEARCH_LIMIT,
+  limitProjectSearch,
+  readProjectSearch
+} from '../utils/project-search'
 
 // Public identities follow the existing project URLs, never locale or position.
 const PROJECT_IDS = {
@@ -175,6 +218,13 @@ const PROJECT_IDS = {
   'http://victoraurelio.com/cep': 'project-cep'
 }
 const PUBLIC_HOME = 'https://victoraurelio.com/'
+const publicProjectUrl = ({ pathname = '/', search = '', hash = '' }) => {
+  const url = new URL(PUBLIC_HOME)
+  url.pathname = pathname
+  url.search = search
+  url.hash = hash
+  return url.href
+}
 
 const normalizeSearch = (text) =>
   text
@@ -190,10 +240,13 @@ export default {
     expandedItems: new Set(),
     showAll: false,
     searchQuery: '',
+    searchLimit: PROJECT_SEARCH_LIMIT,
+    restoringSearch: false,
     copyFeedback: {},
     permalinkFrame: null,
     permalinkVersion: 0,
-    removePermalinkHook: null
+    removePermalinkHook: null,
+    removeSearchHook: null
   }),
   computed: {
     normalizedQuery() {
@@ -231,20 +284,73 @@ export default {
         .filter(Boolean)
     }
   },
+  watch: {
+    searchQuery(value) {
+      const limited = limitProjectSearch(value)
+      if (value !== limited) {
+        this.searchQuery = limited
+        return
+      }
+      if (this.copyFeedback.projectId === 'search') this.copyFeedback = {}
+      this.syncSearchUrl()
+    }
+  },
   mounted() {
-    this.openPermalink(this.$route)
+    this.searchQuery = readProjectSearch(window.location.search)
+    this.openPermalink(this.$route, true)
+    this.syncSearchUrl()
+    window.addEventListener('popstate', this.restoreSearchHistory)
+    this.removeSearchHook = this.$router.beforeEach(() => {
+      const current =
+        window.location.pathname + window.location.search + window.location.hash
+      // The router saves the previous entry from state.current before pushing.
+      if (
+        typeof window.history.state?.current === 'string' &&
+        window.history.state.current !== current
+      )
+        window.history.replaceState(
+          { ...window.history.state, current },
+          '',
+          current
+        )
+    })
     // afterEach also handles back/forward and explicit same-URL navigation.
     this.removePermalinkHook = this.$router.afterEach((to, from, failure) => {
-      if (!failure || to.fullPath === from.fullPath) this.openPermalink(to)
+      const restore =
+        this.restoringSearch ||
+        (PROJECT_SEARCH_PARAM in to.query &&
+          JSON.stringify(to.query[PROJECT_SEARCH_PARAM]) !==
+            JSON.stringify(from.query[PROJECT_SEARCH_PARAM]))
+      this.restoringSearch = false
+      if (!failure || to.fullPath === from.fullPath) {
+        if (restore)
+          this.searchQuery = readProjectSearch(window.location.search)
+        this.openPermalink(to, restore)
+        this.syncSearchUrl()
+      }
     })
   },
   beforeUnmount() {
     this.permalinkVersion += 1
     this.removePermalinkHook?.()
+    this.removeSearchHook?.()
+    window.removeEventListener('popstate', this.restoreSearchHistory)
     cancelAnimationFrame(this.permalinkFrame)
   },
   methods: {
-    async openPermalink(route) {
+    restoreSearchHistory() {
+      this.restoringSearch = true
+    },
+    syncSearchUrl() {
+      const url = new URL(window.location.href)
+      if (!['/', '/home'].includes(url.pathname)) return
+      if (this.normalizedQuery)
+        url.searchParams.set(PROJECT_SEARCH_PARAM, this.searchQuery)
+      else url.searchParams.delete(PROJECT_SEARCH_PARAM)
+      if (url.href !== window.location.href)
+        window.history.replaceState(window.history.state, '', url.href)
+    },
+    async openPermalink(route, preserveSearch = false) {
       const version = ++this.permalinkVersion
       cancelAnimationFrame(this.permalinkFrame)
       if (!['/', '/home'].includes(route.path)) return
@@ -252,7 +358,17 @@ export default {
         (item) => '#' + item.projectId === route.hash
       )
       if (!project) return
-      this.searchQuery = ''
+      if (
+        preserveSearch &&
+        this.normalizedQuery &&
+        !this.visibleProjects.some(
+          (item) => item.projectId === project.projectId
+        )
+      ) {
+        this.expandedItems.delete(project.projectId)
+        return
+      }
+      if (!preserveSearch) this.searchQuery = ''
       this.showAll = true
       this.expandedItems.add(project.projectId)
       await this.$nextTick()
@@ -266,14 +382,32 @@ export default {
       })
     },
     async copyProjectLink(project) {
-      const url = PUBLIC_HOME + '#' + project.projectId
-      this.copyFeedback = { projectId: project.projectId, status: 'pending', url }
+      await this.copyLink(
+        publicProjectUrl({ hash: '#' + project.projectId }),
+        project.projectId
+      )
+    },
+    async copySearchLink() {
+      this.syncSearchUrl()
+      await this.copyLink(
+        publicProjectUrl(new URL(window.location.href)),
+        'search'
+      )
+    },
+    async copyLink(url, projectId) {
+      this.copyFeedback = { projectId, status: 'pending', url }
+      let status
       try {
         await navigator.clipboard.writeText(url)
-        this.copyFeedback.status = 'success'
+        status = 'success'
       } catch (_error) {
-        this.copyFeedback.status = 'manual'
+        status = 'manual'
       }
+      if (
+        this.copyFeedback.url === url &&
+        this.copyFeedback.projectId === projectId
+      )
+        this.copyFeedback.status = status
     },
     clearSearch() {
       this.searchQuery = ''

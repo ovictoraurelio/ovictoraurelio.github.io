@@ -99,7 +99,9 @@ for (const locale of ['pt', 'en']) {
     await expect(page.getByRole('button', { name: labels.more })).toBeVisible()
     await search.fill('   ')
     await expect(cards).toHaveCount(3)
-    expect(await historyState(page)).toEqual(before)
+    const after = await historyState(page)
+    expect({ ...after, writes: before.writes }).toEqual(before)
+    expect(after.writes).toBeGreaterThan(before.writes)
   })
 
   test(`restaura acervo, ordem e detalhes ao limpar e trocar idioma (${locale})`, async ({ page }) => {
@@ -148,7 +150,9 @@ for (const locale of ['pt', 'en']) {
     await expect(cards.locator('h3')).toHaveText([
       authoredOrder[0], authoredOrder[1], authoredOrder[5]
     ])
-    expect(await historyState(page)).toEqual(before)
+    const after = await historyState(page)
+    expect({ ...after, writes: before.writes }).toEqual(before)
+    expect(after.writes).toBeGreaterThan(before.writes)
   })
 
   for (const width of [320, 390, 1440]) {

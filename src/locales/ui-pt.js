@@ -108,6 +108,8 @@ export default {
     linkCopied: 'Link copiado.',
     copyFailed: 'Não foi possível copiar. Selecione o link abaixo e copie manualmente.',
     manualLink: 'Link do projeto para cópia manual',
+    copySearchLink: 'Copiar link da busca',
+    manualSearchLink: 'Link da busca para cópia manual',
     search: 'Buscar projetos',
     searchHint: 'Busque por nome, tema ou tecnologia nos onze projetos.',
     clearSearch: 'Limpar busca',
