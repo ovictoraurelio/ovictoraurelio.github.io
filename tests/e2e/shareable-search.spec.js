@@ -218,6 +218,88 @@ for (const locale of ['pt', 'en']) {
     }
   })
 
+  for (const order of ['before', 'after']) {
+    for (const recentOutcome of ['success', 'denied']) {
+      test(`tentativa recente de cópia prevalece em A/B/A: antiga ${order}, recente ${recentOutcome} (${locale})`, async ({ page }) => {
+        await prepare(page, locale)
+        await page.addInitScript(() => {
+          window.copyAttempts = []
+          Object.defineProperty(navigator, 'clipboard', {
+            configurable: true,
+            value: { writeText: url => new Promise((resolve, reject) => window.copyAttempts.push({ url, resolve, reject })) }
+          })
+        })
+        await page.goto('/?projectSearch=MATLAB#projects')
+        const search = page.getByRole('searchbox')
+        const copy = page.getByRole('button', { name: labels[locale].copy, exact: true })
+        const link = 'https://victoraurelio.com/?projectSearch=MATLAB#projects'
+        const error = locale === 'pt'
+          ? 'Não foi possível copiar. Selecione o link abaixo e copie manualmente.'
+          : 'Could not copy. Select the link below and copy it manually.'
+        await copy.focus()
+        await page.keyboard.press('Enter')
+        await expect(copy).toBeDisabled()
+        await search.fill('CEP')
+        await expect(page.locator('.project-card h3')).toHaveText(locale === 'pt' ? 'Encontrar CEP' : 'Find my CEP')
+        await expect(copy).toBeEnabled()
+        await search.fill('MATLAB')
+        await expect(page.locator('.project-card h3')).toHaveText('Energia Consumida')
+        await copy.focus()
+        await page.keyboard.press('Enter')
+        await expect(copy).toBeDisabled()
+        await search.focus()
+        expect(await page.evaluate(() => window.copyAttempts.map(attempt => attempt.url))).toEqual([link, link])
+        const settle = (index, outcome) => page.evaluate(async ({ index, outcome }) => {
+          const attempt = window.copyAttempts[index]
+          if (outcome === 'success') attempt.resolve()
+          else attempt.reject(new DOMException('Denied', 'NotAllowedError'))
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+        }, { index, outcome })
+        const snapshot = () => page.evaluate(() => ({
+          disabled: document.querySelector('.project-search-controls button:last-child').disabled,
+          feedback: document.querySelector('.search-copy-status')?.textContent.trim() || null,
+          manual: document.querySelector('#project-search-link')?.value || null,
+          focused: document.activeElement.id
+        }))
+        const pending = { disabled: true, feedback: null, manual: null, focused: 'project-search' }
+        const completed = {
+          disabled: false,
+          feedback: recentOutcome === 'success' ? labels[locale].success : error,
+          manual: recentOutcome === 'success' ? null : link,
+          focused: 'project-search'
+        }
+        const oldOutcome = recentOutcome === 'success' ? 'denied' : 'success'
+        if (order === 'before') {
+          await settle(0, oldOutcome)
+          const observed = await snapshot()
+          await test.info().attach('old-settled-while-recent-pending', { body: JSON.stringify(observed), contentType: 'application/json' })
+          expect(observed).toEqual(pending)
+          await settle(1, recentOutcome)
+        } else {
+          await settle(1, recentOutcome)
+          expect(await snapshot()).toEqual(completed)
+          await settle(0, oldOutcome)
+        }
+        const observed = await snapshot()
+        await test.info().attach('recent-copy-final-feedback', { body: JSON.stringify(observed), contentType: 'application/json' })
+        expect(observed).toEqual(completed)
+        await expect(search).toHaveValue('MATLAB')
+        await copy.focus()
+        await expect(copy).toBeFocused()
+        if (recentOutcome === 'denied') {
+          await page.keyboard.press('Tab')
+          const manual = page.getByRole('textbox', { name: labels[locale].manual, exact: true })
+          await expect(manual).toBeFocused()
+          expect(await manual.evaluate(element => [element.selectionStart, element.selectionEnd])).toEqual([0, link.length])
+        }
+        if (process.env.COPY_FEEDBACK_SCREENSHOTS && locale === 'pt' && order === 'after') {
+          await page.locator('.project-search').evaluate(element => window.scrollTo(0, scrollY + element.getBoundingClientRect().top - document.querySelector('.site-header').getBoundingClientRect().height - 24))
+          await page.screenshot({ path: path.join(process.env.COPY_FEEDBACK_SCREENSHOTS, `recent-${recentOutcome}.png`) })
+        }
+      })
+    }
+  }
+
   for (const width of [320, 390, 1440]) {
     test(`copiar busca com teclado, foco, fallback e layout em ${width}px (${locale})`, async ({ page, context }) => {
       await page.setViewportSize({ width, height: 900 })

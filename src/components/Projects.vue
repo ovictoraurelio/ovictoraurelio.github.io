@@ -243,6 +243,7 @@ export default {
     searchLimit: PROJECT_SEARCH_LIMIT,
     restoringSearch: false,
     copyFeedback: {},
+    copyVersion: 0,
     permalinkFrame: null,
     permalinkVersion: 0,
     removePermalinkHook: null,
@@ -291,7 +292,10 @@ export default {
         this.searchQuery = limited
         return
       }
-      if (this.copyFeedback.projectId === 'search') this.copyFeedback = {}
+      if (this.copyFeedback.projectId === 'search') {
+        this.copyVersion += 1
+        this.copyFeedback = {}
+      }
       this.syncSearchUrl()
     }
   },
@@ -332,6 +336,7 @@ export default {
   },
   beforeUnmount() {
     this.permalinkVersion += 1
+    this.copyVersion += 1
     this.removePermalinkHook?.()
     this.removeSearchHook?.()
     window.removeEventListener('popstate', this.restoreSearchHistory)
@@ -395,6 +400,7 @@ export default {
       )
     },
     async copyLink(url, projectId) {
+      const version = ++this.copyVersion
       this.copyFeedback = { projectId, status: 'pending', url }
       let status
       try {
@@ -403,11 +409,7 @@ export default {
       } catch (_error) {
         status = 'manual'
       }
-      if (
-        this.copyFeedback.url === url &&
-        this.copyFeedback.projectId === projectId
-      )
-        this.copyFeedback.status = status
+      if (version === this.copyVersion) this.copyFeedback.status = status
     },
     clearSearch() {
       this.searchQuery = ''
