@@ -27,24 +27,10 @@ jobs:
       - name: Copy CNAME
         run: cp ./CNAME ./dist/
 
-      - name: Create 404.html for SPA routing
+      - name: Verify generated 404.html
         run: |
-          cat > ./dist/404.html << EOL
-          <!DOCTYPE html>
-          <html>
-          <head>
-            <meta charset="utf-8">
-            <title>Redirecting...</title>
-            <script>
-              sessionStorage.setItem('redirect', window.location.pathname);
-              window.location.href = '/';
-            </script>
-          </head>
-          <body>
-            <p>Redirecting...</p>
-          </body>
-          </html>
-          EOL
+          test -s ./dist/404.html
+          grep -q 'noindex, follow' ./dist/404.html
 
       - name: Deploy to GitHub Pages
         uses: peaceiris/actions-gh-pages@v4

@@ -189,14 +189,21 @@ export const createApp = ViteSSG(
         route.matched.some((record) => record.components.default === component)
       )
       const pageTitle = page?.titleKey ? i18n.global.t(page.titleKey) : null
+      const title = route.meta.notFound
+        ? 'Página não encontrada / Page not found | Victor Aurélio'
+        : pageTitle || config.ogTitle
 
       localizedHead.value = {
-        title: pageTitle || config.ogTitle,
+        title,
         htmlAttrs: {
           lang: config.htmlLang
         },
         link: page ? [{ rel: 'canonical', href: page.url }] : [],
         meta: [
+          {
+            name: 'robots',
+            content: route.meta.notFound ? 'noindex, follow' : 'index, follow'
+          },
           ...(page
             ? [
                 { property: 'og:url', content: page.url },
@@ -213,7 +220,7 @@ export const createApp = ViteSSG(
           },
           {
             property: 'og:title',
-            content: pageTitle || config.ogTitle
+            content: title
           },
           {
             property: 'og:description',
@@ -225,7 +232,7 @@ export const createApp = ViteSSG(
           },
           {
             name: 'twitter:title',
-            content: pageTitle || config.twitterTitle
+            content: title
           },
           {
             name: 'twitter:description',

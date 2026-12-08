@@ -106,6 +106,28 @@ em {
 .section {
   padding-block: 96px;
 }
+.not-found {
+  max-width: 720px;
+}
+.not-found section + section {
+  margin-top: 48px;
+  padding-top: 40px;
+  border-top: 1px solid var(--line);
+}
+.not-found h1,
+.not-found h2 {
+  font-size: clamp(32px, 4vw, 48px);
+}
+.not-found section > p {
+  margin-top: 16px;
+  color: var(--muted);
+}
+.not-found-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin-top: 24px;
+}
 .app-icon {
   width: 20px;
   height: 20px;
