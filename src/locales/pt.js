@@ -1,10 +1,18 @@
+import ui from './ui-pt'
+
 const firstDayWorkingAsDev = new Date(2012, 3, 1)
 const yearsFromFirstDayToNow =
   new Date().getFullYear() - firstDayWorkingAsDev.getFullYear()
 
 export default {
+  ui,
   language: 'idioma',
+  back: 'Voltar para Início',
+  calendar: {
+    pageTitle: () => 'Agenda | Victor Aurélio'
+  },
   contact: {
+    pageTitle: () => 'Contato | Victor Aurélio',
     title: 'Entre em Contato',
     form: {
       name: 'Nome',
@@ -51,6 +59,7 @@ export default {
     settings: 'Configurações de Cookies'
   },
   terms: {
+    pageTitle: () => 'Termos de Serviço | Victor Aurélio',
     title: 'Termos de Serviço',
     content:
       'Estes Termos de Serviço regem o uso do site operado por Victor Aurélio. Ao acessar ou usar nosso site, você concorda em estar vinculado a estes Termos. Podemos atualizar estes Termos de tempos em tempos, e seu uso contínuo do site constitui aceitação de quaisquer alterações.',
@@ -79,6 +88,7 @@ export default {
     }
   },
   privacy: {
+    pageTitle: () => 'Política de Privacidade | Victor Aurélio',
     title: 'Política de Privacidade',
     content:
       'Esta Política de Privacidade descreve como coletamos, usamos e compartilhamos informações quando você usa nosso site. Coletamos informações para fornecer, melhorar e desenvolver nossos serviços. Usamos cookies para melhorar sua experiência e analisar o tráfego do site. Você pode gerenciar suas preferências de cookies através das configurações do seu navegador.',

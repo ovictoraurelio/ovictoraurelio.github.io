@@ -17,23 +17,9 @@ build_command
 echo -e "\033[0;32mCreating CNAME configs...\033[0m"
 cp ./CNAME $directory/
 
-echo -e "\033[0;32mCreating 404.html for SPA routing...\033[0m"
-cat > $directory/404.html << EOL
-<!DOCTYPE html>
-<html>
-<head>
-  <meta charset="utf-8">
-  <title>Redirecting...</title>
-  <script>
-    sessionStorage.setItem('redirect', window.location.pathname);
-    window.location.href = '/';
-  </script>
-</head>
-<body>
-  <p>Redirecting...</p>
-</body>
-</html>
-EOL
+echo -e "\033[0;32mVerifying generated 404.html...\033[0m"
+test -s "$directory/404.html" &&
+  grep -q 'noindex, follow' "$directory/404.html" || exit 1
 
 echo -e "\033[0;32mDeploying $branch branch...\033[0m"
 cd $directory &&
