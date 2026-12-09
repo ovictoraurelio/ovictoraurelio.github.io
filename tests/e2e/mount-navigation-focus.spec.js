@@ -160,3 +160,78 @@ for (const mode of ['none', 'other-content', 'activated-anchor', 'direct-hash', 
     }
   })
 }
+
+for (const insideNavigation of [true, false]) {
+  test(`respeita foco concorrente no segundo intervalo: ${insideNavigation ? 'dentro' : 'fora'} do nav`, async ({ browser }) => {
+    const { context, page, release } = await prepare(browser, 390)
+    const selector = insideNavigation ? '#site-navigation a[href="/#work"]' : '.about-details summary'
+    const errors = []
+    page.on('pageerror', error => errors.push(error.message))
+    try {
+      await tabTo(page, 'header .main-nav a[href="/#about"]')
+      await record(page, 'second-interval-before')
+      await page.evaluate(targetSelector => {
+        const originalHeader = document.querySelector('header')
+        window.competingFocusEvents = []
+        const observer = new MutationObserver(() => {
+          if (originalHeader.isConnected) return
+          const nav = document.querySelector('#site-navigation')
+          if (!nav?.classList.contains('is-open') || !nav.getClientRects().length) return
+          observer.disconnect()
+          const target = document.querySelector(targetSelector)
+          target.focus({ preventScroll: true })
+          window.competingFocusEvents.push({
+            type: 'competing-focus-acquired',
+            originalHeaderConnected: originalHeader.isConnected,
+            navOpen: nav.classList.contains('is-open'),
+            navRectCount: nav.getClientRects().length,
+            targetConnected: target.isConnected,
+            acquired: document.activeElement === target,
+            href: document.activeElement.getAttribute('href'),
+            rect: target.getBoundingClientRect().toJSON()
+          })
+        })
+        observer.observe(document.querySelector('#app'), {
+          childList: true,
+          subtree: true,
+          attributes: true,
+          attributeFilter: ['class']
+        })
+      }, selector)
+      release()
+      await expect(page.locator('header')).toHaveClass(/is-enhanced/)
+      await page.waitForFunction(() => window.competingFocusEvents?.length === 1)
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(resolve)))
+      const events = await page.evaluate(() => window.competingFocusEvents)
+      const eventsPath = test.info().outputPath('competing-focus-events.json')
+      writeFileSync(eventsPath, JSON.stringify(events, null, 2))
+      await test.info().attach('competing-focus-events', { path: eventsPath, contentType: 'application/json' })
+      expect(events).toEqual([expect.objectContaining({
+        type: 'competing-focus-acquired',
+        originalHeaderConnected: false,
+        navOpen: true,
+        navRectCount: 1,
+        targetConnected: true,
+        acquired: true
+      })])
+      await record(page, 'second-interval-after')
+      await expect(page.locator(selector)).toBeFocused()
+      await expect(page.locator('.menu-toggle')).toHaveAttribute('aria-expanded', String(insideNavigation))
+      if (insideNavigation) await expect(page.locator(selector)).toBeInViewport()
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+      await page.keyboard.press('Tab')
+      await expect(page.locator(insideNavigation ? '.main-nav a[href="/#history"]' : '.current-role h3 a')).toBeFocused()
+      await record(page, 'second-interval-next-tab')
+      if (insideNavigation) {
+        await page.keyboard.press('Escape')
+        await expect(page.locator('.menu-toggle')).toBeFocused()
+        await expect(page.locator('.menu-toggle')).toHaveAttribute('aria-expanded', 'false')
+        await record(page, 'second-interval-escape')
+      }
+      expect(errors).toEqual([])
+    } finally {
+      release()
+      await context.close()
+    }
+  })
+}

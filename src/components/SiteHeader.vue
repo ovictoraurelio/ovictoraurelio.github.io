@@ -106,7 +106,10 @@ export default {
     }
     if (request.wasLost() && target?.getClientRects().length) {
       target.focus({ preventScroll: true })
-    } else if (revealMenu) {
+    } else if (
+      revealMenu &&
+      !this.$refs.navigation.contains(document.activeElement)
+    ) {
       this.menuOpen = false
     }
   },
