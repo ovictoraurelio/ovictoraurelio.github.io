@@ -13,8 +13,8 @@ export default {
   },
   hero: {
     eyebrow: 'ESTRATÉGIA, TECNOLOGIA & PESSOAS',
-    title: 'Inteligência que',
-    emphasis: 'gera impacto.',
+    title: 'Entre pessoas,',
+    emphasis: 'ideias e tecnologia.',
     description:
       'Sou Victor, Chief of AI no Extreme Group e cofundador da Beyond Co. Conecto pessoas, estratégia e inteligência artificial para construir produtos que resolvem problemas reais.',
     explore: 'Conheça minha atuação',
