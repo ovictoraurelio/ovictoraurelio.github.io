@@ -80,6 +80,12 @@ const expectLocalizedHead = async (page, locale, pageKey) => {
   await expect(page.locator('head title')).toHaveCount(1)
   await expect(page.locator('html')).toHaveAttribute('lang', locale === 'pt' ? 'pt-BR' : 'en')
   await expect(page.locator('meta[property="og:locale"]')).toHaveAttribute('content', locale === 'pt' ? 'pt_BR' : 'en_US')
+  for (const selector of ['meta[property="og:image"]', 'meta[name="twitter:image"]']) {
+    await expect(page.locator(selector)).toHaveCount(1)
+    await expect(page.locator(selector)).toHaveAttribute('content', `${publicOrigin}/social-card-${locale}.png`)
+  }
+  await expect(page.locator('meta[property="og:image:width"]')).toHaveAttribute('content', '1200')
+  await expect(page.locator('meta[property="og:image:height"]')).toHaveAttribute('content', '630')
   for (const key of ['og:title', 'twitter:title']) {
     const tags = page.locator(`head meta[property="${key}"], head meta[name="${key}"]`)
     await expect(tags).toHaveCount(1)
@@ -105,6 +111,7 @@ test('SSG: os 12 HTMLs já contêm canonical e identidades públicas antes da hi
         title: doc.title,
         titleCount: doc.head.querySelectorAll('title').length,
         lang: doc.documentElement.lang,
+        images: [...doc.head.querySelectorAll('meta[property="og:image"], meta[name="twitter:image"]')].map((tag) => tag.content),
         otherMeta: [...doc.head.querySelectorAll('meta')]
           .filter((tag) => ![tag.name, tag.getAttribute('property')].some((key) => ['og:url', 'twitter:url'].includes(key)))
           .map((tag) => tag.outerHTML)
@@ -121,6 +128,7 @@ test('SSG: os 12 HTMLs já contêm canonical e identidades públicas antes da hi
     expect.soft(head.title, route).toBe(titles.pt[pageKey])
     expect.soft(head.titleCount, route).toBe(1)
     expect.soft(head.lang, route).toBe('pt-BR')
+    expect.soft(head.images, route).toEqual(Array(2).fill(`${publicOrigin}/social-card-pt.png`))
   }
   await test.info().attach('ssg-sharing-matrix', {
     body: JSON.stringify(matrix, null, 2), contentType: 'application/json'

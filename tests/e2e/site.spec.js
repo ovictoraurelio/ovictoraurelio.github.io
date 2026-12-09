@@ -1070,7 +1070,7 @@ test.describe('victoraurelio.com', () => {
     const { context, page: mobilePage } = await createMobilePage(page)
     await mobilePage.goto(`${BASE_URL}/`)
     await expect(mobilePage.getByRole('heading', { level: 1 })).toContainText(
-      'Inteligência que'
+      'Entre pessoas,'
     )
     await expect(mobilePage.locator('.project-card')).toHaveCount(3)
     await mobilePage.getByRole('button', { name: 'Abrir menu' }).click()

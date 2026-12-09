@@ -85,6 +85,8 @@ const getLocaleMeta = (locale) => {
     pt: {
       htmlLang: 'pt-BR',
       ogLocale: 'pt_BR',
+      shareImage: 'https://victoraurelio.com/social-card-pt.png',
+      shareImageAlt: 'Victor Aurélio. Entre pessoas, ideias e tecnologia.',
       description:
         'Victor Aurélio - Chief of AI no Extreme Group e cofundador da Beyond Co. Experiência em inteligência artificial, arquitetura de nuvem e desenvolvimento de software.',
       keywords:
@@ -99,6 +101,8 @@ const getLocaleMeta = (locale) => {
     en: {
       htmlLang: 'en',
       ogLocale: 'en_US',
+      shareImage: 'https://victoraurelio.com/social-card-en.png',
+      shareImageAlt: 'Victor Aurélio. Where people, ideas and technology meet.',
       description:
         'Victor Aurélio - Chief of AI at Extreme Group and co-founder of Beyond Co. Experience in artificial intelligence, cloud architecture and software development.',
       keywords:
@@ -230,6 +234,13 @@ export const createApp = ViteSSG(
             property: 'og:locale',
             content: config.ogLocale
           },
+          { property: 'og:image', content: config.shareImage },
+          { property: 'og:image:type', content: 'image/png' },
+          { property: 'og:image:width', content: '1200' },
+          { property: 'og:image:height', content: '630' },
+          { property: 'og:image:alt', content: config.shareImageAlt },
+          { name: 'twitter:image', content: config.shareImage },
+          { name: 'twitter:image:alt', content: config.shareImageAlt },
           {
             name: 'twitter:title',
             content: title
