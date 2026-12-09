@@ -74,6 +74,7 @@ import AppIcon from './AppIcon.vue'
 
 export default {
   components: { AppIcon },
+  inject: ['takeNavigationMountFocus'],
   data: () => ({
     enhanced: false,
     menuOpen: false,
@@ -89,8 +90,25 @@ export default {
       this.menuOpen = false
     }
   },
-  mounted() {
+  async mounted() {
+    const request = this.takeNavigationMountFocus()
     this.enhanced = true
+    if (!request) return
+    await this.$nextTick()
+    if (!request.wasLost()) return
+    const target = this.$el.querySelector(request.selector)
+    const revealMenu =
+      this.$refs.navigation.contains(target) &&
+      !this.$refs.navigation.getClientRects().length
+    if (revealMenu) {
+      this.menuOpen = true
+      await this.$nextTick()
+    }
+    if (request.wasLost() && target?.getClientRects().length) {
+      target.focus({ preventScroll: true })
+    } else if (revealMenu) {
+      this.menuOpen = false
+    }
   },
   methods: {
     async selectSection(id) {
