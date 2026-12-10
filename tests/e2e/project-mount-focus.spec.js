@@ -25,9 +25,11 @@ const prepare = async (browser, width, locale = 'pt-BR', path = '/', javaScriptE
   await page.addInitScript(() => {
     window.projectFocusEvents = []
     document.addEventListener('focusin', event => window.projectFocusEvents.push({ type: event.type, tag: event.target.tagName, id: event.target.id, project: event.target.closest('article')?.id, acquired: document.activeElement === event.target }))
+    window.projectWheelEvents = []
+    document.addEventListener('wheel', event => window.projectWheelEvents.push({ trusted: event.isTrusted, deltaY: event.deltaY, defaultPrevented: event.defaultPrevented, scrollY }), true)
     window.projectTemporaryListeners = []
     const add = EventTarget.prototype.addEventListener, remove = EventTarget.prototype.removeEventListener
-    const types = ['focusin', 'keydown', 'pointerdown', 'click', 'blur', 'hashchange', 'popstate']
+    const types = ['focusin', 'keydown', 'pointerdown', 'click', 'blur', 'hashchange', 'popstate', 'wheel']
     EventTarget.prototype.addEventListener = function (type, listener, options) {
       if ((this === document || this === window) && options === true && types.includes(type)) {
         window.projectTemporaryListeners.push({ node: this, type, listener, live: true })
@@ -114,7 +116,7 @@ for (const path of ['/', '/#projects']) for (const width of [320, 390, 1440]) fo
       expect(after.rect.bottom).toBeLessThanOrEqual(after.height - 2)
       expect(after.overflow).toBe(false)
       expect(after.hash).toBe(path === '/' ? '' : '#projects')
-      expect(after.listeners).toHaveLength(7)
+      expect(after.listeners).toHaveLength(8)
       expect(after.listeners.every(listener => !listener.live)).toBe(true)
       expect(next.project).toBe(id)
       expect(next.tag).toBe('BUTTON')
@@ -123,6 +125,126 @@ for (const path of ['/', '/#projects']) for (const width of [320, 390, 1440]) fo
       await expect(page.locator('.menu-toggle')).toHaveAttribute('aria-expanded', 'false')
       expect(errors).toEqual([])
       expect(context.pages()).toHaveLength(1)
+    } finally { release(); await context.close() }
+  })
+}
+
+const wheelSample = async page => ({
+  ...await measure(page),
+  ...await page.evaluate(() => ({
+    wheel: window.projectWheelEvents,
+    gate: window.projectWheelGate,
+    firstInterval: window.projectWheelFirstInterval,
+    targetRect: document.querySelector('#project-absens .project-actions > a.text-link').getBoundingClientRect().toJSON()
+  }))
+})
+
+for (const scenario of [
+  { width: 390, locale: 'pt-BR', delta: -550 },
+  { width: 390, locale: 'pt-BR', delta: 550 },
+  { width: 320, locale: 'en-US', delta: -550 },
+  { width: 320, locale: 'en-US', delta: 550 },
+  { width: 1440, locale: 'en-US', delta: -550 },
+  { width: 1440, locale: 'en-US', delta: 550 },
+  { width: 390, locale: 'pt-BR', delta: 0 }
+]) {
+  test(`prioriza wheel real antes do frame ${scenario.width}px ${scenario.locale} ${scenario.delta}`, async ({ browser }) => {
+    const { context, page, release, requests, errors } = await prepare(browser, scenario.width, scenario.locale, '/#projects')
+    try {
+      await tabTo(page, '#project-absens .project-actions > a.text-link')
+      const before = await wheelSample(page)
+      expect(before.project).toBe('project-absens')
+      expect(before.focusVisible).toBe(true)
+      expect(before.events.some(event => event.project === 'project-absens' && event.acquired)).toBe(true)
+      await page.evaluate(() => {
+        const frame = requestAnimationFrame
+        window.projectWheelGate = null
+        window.requestAnimationFrame = callback => {
+          const stack = new Error().stack
+          if (stack.includes('restoreMountLinkFocus')) {
+            window.projectWheelGate = { stack, scrollY, tag: document.activeElement.tagName }
+            window.projectWheelResume = () => frame.call(window, callback)
+            window.requestAnimationFrame = frame
+            return -1
+          }
+          return frame.call(window, callback)
+        }
+      })
+      release()
+      await page.waitForFunction(() => window.projectWheelGate !== null)
+      const atGate = await wheelSample(page)
+      await save(page, 'wheel-at-gate', atGate)
+      if (scenario.delta) {
+        await page.mouse.move(scenario.width - 20, 700)
+        await page.mouse.wheel(0, scenario.delta)
+        await page.waitForFunction(start => window.projectWheelEvents.some(event => event.trusted) && Math.abs(scrollY - start) > 100, atGate.scrollY)
+      }
+      const afterAction = await wheelSample(page)
+      await save(page, 'wheel-after-action', afterAction)
+      await page.evaluate(() => window.projectWheelResume())
+      await mounted(page)
+      const after = await wheelSample(page)
+      await save(page, 'wheel-after', { scenario, before, atGate, afterAction, after, requests, errors })
+      expect(atGate.tag).toBe('BODY')
+      expect(atGate.gate.stack).toContain('restoreMountLinkFocus')
+      if (scenario.delta) {
+        expect(afterAction.wheel).toEqual([expect.objectContaining({ trusted: true, deltaY: scenario.delta, defaultPrevented: false })])
+        expect((afterAction.scrollY - atGate.scrollY) * Math.sign(scenario.delta)).toBeGreaterThan(100)
+        expect(after.scrollY).toBe(afterAction.scrollY)
+        expect(after.tag).toBe('BODY')
+        expect(after.project).toBeUndefined()
+        expect(after.events.filter(event => event.project === 'project-absens' && event.acquired)).toHaveLength(1)
+      } else {
+        expect(after.wheel).toEqual([])
+        expect(after.project).toBe('project-absens')
+        expect(after.tag).toBe('A')
+        expect(after.focusVisible).toBe(true)
+        expect(after.unobstructed).toBe(true)
+        expect(after.rect.top).toBeGreaterThan(after.headerBottom)
+        await page.keyboard.press('Tab')
+        await expect(page.locator('#project-absens .project-details-toggle')).toBeFocused()
+        await save(page, 'wheel-control-next-tab', await measure(page))
+      }
+      expect(after.hash).toBe('#projects')
+      expect(after.listeners.every(listener => !listener.live)).toBe(true)
+      expect(after.overflow).toBe(false)
+      await expect(page.locator('.menu-toggle')).toHaveAttribute('aria-expanded', 'false')
+      expect(errors).toEqual([])
+    } finally { release(); await context.close() }
+  })
+}
+
+for (const delta of [-550, 550]) {
+  test(`cancela por wheel programático no primeiro intervalo ${delta}`, async ({ browser }) => {
+    const { context, page, release, errors } = await prepare(browser, 390, 'pt-BR', '/#projects')
+    try {
+      await tabTo(page, '#project-absens .project-actions > a.text-link')
+      const before = await measure(page)
+      await page.evaluate(delta => {
+        const original = document.querySelector('#project-absens')
+        const observer = new MutationObserver(() => {
+          if (original.isConnected) return
+          observer.disconnect()
+          const target = document.querySelector('#projects')
+          window.projectWheelFirstInterval = { before: scrollY, targetConnected: target.isConnected }
+          target.dispatchEvent(new WheelEvent('wheel', { bubbles: true, deltaY: delta }))
+          requestAnimationFrame(() => { window.projectWheelFirstInterval.afterRouterScroll = scrollY })
+        })
+        observer.observe(document.querySelector('#app'), { childList: true, subtree: true })
+      }, delta)
+      release()
+      await mounted(page)
+      const after = await wheelSample(page)
+      await save(page, 'wheel-first-interval', { delta, before, after, errors })
+      expect(before.project).toBe('project-absens')
+      expect(before.focusVisible).toBe(true)
+      expect(after.wheel).toEqual([expect.objectContaining({ trusted: false, deltaY: delta })])
+      expect(after.firstInterval.targetConnected).toBe(true)
+      expect(after.tag).toBe('BODY')
+      expect(after.scrollY).toBe(after.firstInterval.afterRouterScroll)
+      expect(after.events.filter(event => event.project === 'project-absens' && event.acquired)).toHaveLength(1)
+      expect(after.listeners.every(listener => !listener.live)).toBe(true)
+      expect(errors).toEqual([])
     } finally { release(); await context.close() }
   })
 }

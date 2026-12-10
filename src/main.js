@@ -215,6 +215,7 @@ const preserveProjectLinkFocusOnMount = (app, isClient) => {
         [document, 'keydown', cancel],
         [document, 'pointerdown', cancel],
         [document, 'click', cancel],
+        [document, 'wheel', cancel],
         [window, 'blur', leftDocument],
         [window, 'hashchange', cancel],
         [window, 'popstate', cancel]
