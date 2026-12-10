@@ -12,36 +12,41 @@
         <p>{{ $t('ui.projects.intro') }}</p>
       </div>
       <noscript v-if="!enhanced">
-        <div class="project-grid project-native">
-          <article
-            v-for="project in projects"
-            :id="project.projectId"
-            :key="project.projectId"
-            class="project-card">
-            <div class="project-body">
-              <h3>{{ project.title }}</h3>
-              <time v-if="project.date" :datetime="project.date">{{
-                project.date
-              }}</time>
-              <p>{{ project.subtitle }}</p>
-              <a
-                class="text-link"
-                :href="project.url"
-                target="_blank"
-                rel="noopener noreferrer"
-                >{{ $t('ui.projects.open') }}</a
-              >
-              <details>
-                <summary>{{ $t('ui.projects.details') }}</summary>
-                <!-- Descriptions are authored in the bundled locale files. -->
-                <!-- eslint-disable vue/no-v-html -->
-                <div class="project-description" v-html="project.content"></div>
-                <!-- eslint-enable vue/no-v-html -->
-              </details>
-            </div>
-          </article>
-        </div>
+        <component is="style">
+          #projects .project-native .project-card { display: block; } #projects
+          .project-native details { display: block; }
+        </component>
       </noscript>
+      <div v-if="!enhanced" class="project-grid project-native">
+        <article
+          v-for="project in projects"
+          :id="project.projectId"
+          :key="project.projectId"
+          class="project-card"
+          :class="{ 'project-initial-featured': isFeatured(project) }">
+          <div class="project-body">
+            <h3>{{ project.title }}</h3>
+            <time v-if="project.date" :datetime="project.date">{{
+              project.date
+            }}</time>
+            <p>{{ project.subtitle }}</p>
+            <a
+              class="text-link"
+              :href="project.url"
+              target="_blank"
+              rel="noopener noreferrer"
+              >{{ $t('ui.projects.open') }}</a
+            >
+            <details>
+              <summary>{{ $t('ui.projects.details') }}</summary>
+              <!-- Descriptions are authored in the bundled locale files. -->
+              <!-- eslint-disable vue/no-v-html -->
+              <div class="project-description" v-html="project.content"></div>
+              <!-- eslint-enable vue/no-v-html -->
+            </details>
+          </div>
+        </article>
+      </div>
       <template v-if="enhanced">
         <div class="project-search">
           <label for="project-search">{{ $t('ui.projects.search') }}</label>
@@ -381,6 +386,11 @@ export default {
     cancelAnimationFrame(this.permalinkFrame)
   },
   methods: {
+    isFeatured(project) {
+      return this.visibleProjects.some(
+        (item) => item.projectId === project.projectId
+      )
+    },
     restoreSearchHistory() {
       this.restoringSearch = true
     },
@@ -462,6 +472,10 @@ export default {
 </script>
 
 <style scoped>
+.project-native .project-card:not(.project-initial-featured),
+.project-native details {
+  display: none;
+}
 .project-native .project-body > .text-link,
 .project-native summary {
   margin-top: 16px;
