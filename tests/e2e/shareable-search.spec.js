@@ -118,7 +118,7 @@ for (const locale of ['pt', 'en']) {
       const search = page.getByRole('searchbox')
       const literal = '<img src=x onerror="window.searchInjected=true"> & + # ? é'
       await search.fill(literal)
-      expect(new URL(page.url()).searchParams.get('projectSearch')).toBe(literal)
+      await expect(page).toHaveURL(url => url.searchParams.get('projectSearch') === literal)
       await page.reload()
       await expect(page.getByRole('searchbox')).toHaveValue(literal)
       await expect(page.locator('.project-card')).toHaveCount(0)

@@ -1,6 +1,7 @@
 <template>
   <header
     class="site-header"
+    :class="{ 'is-enhanced': enhanced }"
     @keydown.esc="closeMenu"
     @focusout="closeMenuOnExit">
     <div class="site-shell header-inner">
@@ -73,7 +74,9 @@ import AppIcon from './AppIcon.vue'
 
 export default {
   components: { AppIcon },
+  inject: ['takeNavigationMountFocus'],
   data: () => ({
+    enhanced: false,
     menuOpen: false,
     links: [
       { id: 'about', label: 'ui.nav.about' },
@@ -84,6 +87,29 @@ export default {
   }),
   watch: {
     '$route.fullPath'() {
+      this.menuOpen = false
+    }
+  },
+  async mounted() {
+    const request = this.takeNavigationMountFocus()
+    this.enhanced = true
+    if (!request) return
+    await this.$nextTick()
+    if (!request.wasLost()) return
+    const target = this.$el.querySelector(request.selector)
+    const revealMenu =
+      this.$refs.navigation.contains(target) &&
+      !this.$refs.navigation.getClientRects().length
+    if (revealMenu) {
+      this.menuOpen = true
+      await this.$nextTick()
+    }
+    if (request.wasLost() && target?.getClientRects().length) {
+      target.focus({ preventScroll: true })
+    } else if (
+      revealMenu &&
+      !this.$refs.navigation.contains(document.activeElement)
+    ) {
       this.menuOpen = false
     }
   },
@@ -124,3 +150,38 @@ export default {
   }
 }
 </script>
+
+<style scoped>
+.site-header:not(.is-enhanced) .language-selector,
+.site-header:not(.is-enhanced) .menu-toggle {
+  display: none;
+}
+@media (max-width: 800px) {
+  .site-header:not(.is-enhanced) {
+    position: static;
+  }
+  .site-header:not(.is-enhanced) .header-inner {
+    height: auto;
+    flex-wrap: wrap;
+    gap: 12px;
+    padding-block: 16px;
+  }
+  .site-header:not(.is-enhanced) .main-nav {
+    position: static;
+    display: grid;
+    flex-basis: 100%;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0 16px;
+    padding: 0;
+    border: 0;
+  }
+  .site-header:not(.is-enhanced) .main-nav a {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+  }
+  .site-header:not(.is-enhanced) .header-actions {
+    display: none;
+  }
+}
+</style>

@@ -141,6 +141,45 @@ const globalState = reactive({
   openSite: false
 })
 
+const preserveNavigationFocusOnMount = (app, isClient) => {
+  let pending = null
+  app.provide('takeNavigationMountFocus', () => {
+    const request = pending
+    pending = null
+    return request
+  })
+  if (!isClient) return
+
+  const mount = app.mount
+  app.mount = (...args) => {
+    app.mount = mount
+    const active = document.activeElement
+    const selector = [
+      '.brand',
+      '.main-nav a[href="/#about"]',
+      '.main-nav a[href="/#work"]',
+      '.main-nav a[href="/#history"]',
+      '.main-nav a[href="/#projects"]',
+      '.main-nav a[href="/contact"]',
+      '.header-contact'
+    ].find((candidate) => active?.matches('.site-header ' + candidate))
+    if (selector) {
+      pending = {
+        selector,
+        wasLost: () =>
+          !active.isConnected &&
+          document.activeElement === document.body &&
+          document.hasFocus()
+      }
+    }
+    try {
+      return mount(...args)
+    } finally {
+      pending = null
+    }
+  }
+}
+
 export const createApp = ViteSSG(
   App,
   {
@@ -150,7 +189,8 @@ export const createApp = ViteSSG(
       return to.hash ? { el: to.hash, top: 110 } : { top: 0 }
     }
   },
-  ({ app, head, router }) => {
+  ({ app, head, router, isClient }) => {
+    preserveNavigationFocusOnMount(app, isClient)
     app.use(trackingPlugin)
 
     const i18n = createI18n({
