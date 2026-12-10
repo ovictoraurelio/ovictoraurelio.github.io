@@ -180,6 +180,72 @@ const preserveNavigationFocusOnMount = (app, isClient) => {
   }
 }
 
+const preserveProjectLinkFocusOnMount = (app, isClient) => {
+  let pending = null
+  app.provide('takeProjectLinkMountFocus', () => {
+    const request = pending
+    pending = null
+    return request
+  })
+  if (!isClient) return
+
+  const mount = app.mount
+  app.mount = (...args) => {
+    app.mount = mount
+    const active = document.activeElement
+    const card = active?.closest('#projects .project-card')
+    if (
+      ['', '#projects'].includes(window.location.hash) &&
+      card &&
+      active.matches('a.text-link[target="_blank"]') &&
+      active.getClientRects().length &&
+      document.hasFocus()
+    ) {
+      const href = window.location.href
+      let cancelled = false
+      const cancel = () => { cancelled = true }
+      const changedFocus = (event) => {
+        if (event.target !== active) cancel()
+      }
+      const leftDocument = (event) => {
+        if (event.target === window) cancel()
+      }
+      const listeners = [
+        [document, 'focusin', changedFocus],
+        [document, 'keydown', cancel],
+        [document, 'pointerdown', cancel],
+        [document, 'click', cancel],
+        [document, 'wheel', cancel],
+        [window, 'blur', leftDocument],
+        [window, 'hashchange', cancel],
+        [window, 'popstate', cancel]
+      ]
+      const dispose = () => listeners.forEach(([node, type, listener]) =>
+        node.removeEventListener(type, listener, true)
+      )
+      listeners.forEach(([node, type, listener]) =>
+        node.addEventListener(type, listener, true)
+      )
+      pending = {
+        projectId: card.id,
+        wasLost: () =>
+          !cancelled &&
+          window.location.href === href &&
+          !active.isConnected &&
+          document.activeElement === document.body &&
+          document.hasFocus(),
+        dispose
+      }
+    }
+    try {
+      return mount(...args)
+    } finally {
+      pending?.dispose()
+      pending = null
+    }
+  }
+}
+
 export const createApp = ViteSSG(
   App,
   {
@@ -191,6 +257,7 @@ export const createApp = ViteSSG(
   },
   ({ app, head, router, isClient }) => {
     preserveNavigationFocusOnMount(app, isClient)
+    preserveProjectLinkFocusOnMount(app, isClient)
     app.use(trackingPlugin)
 
     const i18n = createI18n({
