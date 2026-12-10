@@ -11,182 +11,217 @@
         </div>
         <p>{{ $t('ui.projects.intro') }}</p>
       </div>
-      <div class="project-search">
-        <label for="project-search">{{ $t('ui.projects.search') }}</label>
-        <p id="project-search-hint">{{ $t('ui.projects.searchHint') }}</p>
-        <div class="project-search-controls">
-          <input
-            id="project-search"
-            ref="projectSearch"
-            v-model="searchQuery"
-            type="search"
-            :maxlength="searchLimit"
-            aria-describedby="project-search-hint"
-            aria-controls="project-results" />
+      <noscript v-if="!enhanced">
+        <div class="project-grid project-native">
+          <article
+            v-for="project in projects"
+            :id="project.projectId"
+            :key="project.projectId"
+            class="project-card">
+            <div class="project-body">
+              <h3>{{ project.title }}</h3>
+              <time v-if="project.date" :datetime="project.date">{{
+                project.date
+              }}</time>
+              <p>{{ project.subtitle }}</p>
+              <a
+                class="text-link"
+                :href="project.url"
+                target="_blank"
+                rel="noopener noreferrer"
+                >{{ $t('ui.projects.open') }}</a
+              >
+              <details>
+                <summary>{{ $t('ui.projects.details') }}</summary>
+                <!-- Descriptions are authored in the bundled locale files. -->
+                <!-- eslint-disable vue/no-v-html -->
+                <div class="project-description" v-html="project.content"></div>
+                <!-- eslint-enable vue/no-v-html -->
+              </details>
+            </div>
+          </article>
+        </div>
+      </noscript>
+      <template v-if="enhanced">
+        <div class="project-search">
+          <label for="project-search">{{ $t('ui.projects.search') }}</label>
+          <p id="project-search-hint">{{ $t('ui.projects.searchHint') }}</p>
+          <div class="project-search-controls">
+            <input
+              id="project-search"
+              ref="projectSearch"
+              v-model="searchQuery"
+              type="search"
+              :maxlength="searchLimit"
+              aria-describedby="project-search-hint"
+              aria-controls="project-results" />
+            <button
+              v-if="searchQuery && visibleProjects.length"
+              class="button button-outline"
+              type="button"
+              @click="clearSearch">
+              {{ $t('ui.projects.clearSearch') }}
+            </button>
+            <button
+              v-if="normalizedQuery"
+              class="button button-outline"
+              type="button"
+              :disabled="copyFeedback.status === 'pending'"
+              @click="copySearchLink">
+              {{ $t('ui.projects.copySearchLink') }}
+            </button>
+          </div>
+          <p class="project-search-status" role="status" aria-atomic="true">
+            {{
+              normalizedQuery
+                ? $t('ui.projects.results', visibleProjects.length)
+                : ''
+            }}
+          </p>
+          <div v-if="copyFeedback.projectId === 'search'" class="project-share">
+            <p
+              v-if="copyFeedback.status !== 'pending'"
+              class="project-copy-status search-copy-status"
+              role="status"
+              aria-atomic="true">
+              {{
+                $t(
+                  copyFeedback.status === 'success'
+                    ? 'ui.projects.linkCopied'
+                    : 'ui.projects.copyFailed'
+                )
+              }}
+            </p>
+            <template v-if="copyFeedback.status === 'manual'">
+              <label for="project-search-link">{{
+                $t('ui.projects.manualSearchLink')
+              }}</label>
+              <input
+                id="project-search-link"
+                class="project-link-input"
+                type="text"
+                readonly
+                :value="copyFeedback.url"
+                @focus="$event.target.select()"
+                @click="$event.target.select()" />
+            </template>
+          </div>
+        </div>
+        <div
+          v-if="normalizedQuery && !visibleProjects.length"
+          class="project-search-empty">
+          <p>{{ $t('ui.projects.emptySearch') }}</p>
           <button
-            v-if="searchQuery && visibleProjects.length"
             class="button button-outline"
             type="button"
             @click="clearSearch">
             {{ $t('ui.projects.clearSearch') }}
           </button>
+        </div>
+        <div id="project-results" class="project-grid">
+          <article
+            v-for="(project, index) in visibleProjects"
+            :id="project.projectId"
+            :key="project.projectId"
+            class="project-card">
+            <div
+              class="project-cover"
+              :class="'project-cover-' + (index % 3)"
+              aria-hidden="true">
+              <span>0{{ index + 1 }}</span
+              ><AppIcon :name="['spark', 'layers', 'code'][index % 3]" /><span
+                >{{ project.date || $t('ui.projects.archive') }}</span
+              >
+            </div>
+            <div class="project-body">
+              <h3>{{ project.title }}</h3>
+              <p>{{ project.subtitle }}</p>
+              <div class="project-actions">
+                <a
+                  v-if="project.url"
+                  class="text-link"
+                  :href="project.url"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  >{{ $t('ui.projects.open') }}<AppIcon name="external" /></a
+                ><button
+                  class="project-details-toggle"
+                  type="button"
+                  :aria-label="$t('ui.projects.details') + ': ' + project.title"
+                  :aria-expanded="expandedItems.has(project.projectId)"
+                  :aria-controls="project.projectId + '-details'"
+                  @click="toggleDescription(project.projectId)">
+                  <AppIcon
+                    :name="
+                      expandedItems.has(project.projectId) ? 'minus' : 'plus'
+                    " />
+                </button>
+              </div>
+              <!-- Descriptions are authored in the bundled locale files. -->
+              <!-- eslint-disable vue/no-v-html -->
+              <div
+                v-show="expandedItems.has(project.projectId)"
+                :id="project.projectId + '-details'"
+                class="project-description"
+                v-html="project.content"></div>
+              <!-- eslint-enable vue/no-v-html -->
+              <div
+                v-if="expandedItems.has(project.projectId)"
+                class="project-share">
+                <button
+                  class="text-link project-copy"
+                  type="button"
+                  :aria-label="
+                    $t('ui.projects.copyLink') + ': ' + project.title
+                  "
+                  :disabled="copyFeedback.status === 'pending'"
+                  @click="copyProjectLink(project)">
+                  {{ $t('ui.projects.copyLink') }}
+                </button>
+                <template v-if="copyFeedback.projectId === project.projectId">
+                  <p
+                    v-if="copyFeedback.status !== 'pending'"
+                    class="project-copy-status"
+                    role="status"
+                    aria-atomic="true">
+                    {{
+                      $t(
+                        copyFeedback.status === 'success'
+                          ? 'ui.projects.linkCopied'
+                          : 'ui.projects.copyFailed'
+                      )
+                    }}
+                  </p>
+                  <template v-if="copyFeedback.status === 'manual'">
+                    <label :for="project.projectId + '-link'">{{
+                      $t('ui.projects.manualLink')
+                    }}</label>
+                    <input
+                      :id="project.projectId + '-link'"
+                      class="project-link-input"
+                      type="text"
+                      readonly
+                      :value="copyFeedback.url"
+                      @focus="$event.target.select()"
+                      @click="$event.target.select()" />
+                  </template>
+                </template>
+              </div>
+            </div>
+          </article>
+        </div>
+        <div v-if="!normalizedQuery" class="projects-more">
           <button
-            v-if="normalizedQuery"
             class="button button-outline"
             type="button"
-            :disabled="copyFeedback.status === 'pending'"
-            @click="copySearchLink">
-            {{ $t('ui.projects.copySearchLink') }}
+            :aria-expanded="showAll"
+            aria-controls="projects"
+            @click="showAll = !showAll">
+            {{ $t(showAll ? 'ui.projects.less' : 'ui.projects.more')
+            }}<AppIcon :name="showAll ? 'minus' : 'plus'" />
           </button>
         </div>
-        <p class="project-search-status" role="status" aria-atomic="true">
-          {{
-            normalizedQuery
-              ? $t('ui.projects.results', visibleProjects.length)
-              : ''
-          }}
-        </p>
-        <div v-if="copyFeedback.projectId === 'search'" class="project-share">
-          <p
-            v-if="copyFeedback.status !== 'pending'"
-            class="project-copy-status search-copy-status"
-            role="status"
-            aria-atomic="true">
-            {{
-              $t(
-                copyFeedback.status === 'success'
-                  ? 'ui.projects.linkCopied'
-                  : 'ui.projects.copyFailed'
-              )
-            }}
-          </p>
-          <template v-if="copyFeedback.status === 'manual'">
-            <label for="project-search-link">{{
-              $t('ui.projects.manualSearchLink')
-            }}</label>
-            <input
-              id="project-search-link"
-              class="project-link-input"
-              type="text"
-              readonly
-              :value="copyFeedback.url"
-              @focus="$event.target.select()"
-              @click="$event.target.select()" />
-          </template>
-        </div>
-      </div>
-      <div
-        v-if="normalizedQuery && !visibleProjects.length"
-        class="project-search-empty">
-        <p>{{ $t('ui.projects.emptySearch') }}</p>
-        <button
-          class="button button-outline"
-          type="button"
-          @click="clearSearch">
-          {{ $t('ui.projects.clearSearch') }}
-        </button>
-      </div>
-      <div id="project-results" class="project-grid">
-        <article
-          v-for="(project, index) in visibleProjects"
-          :id="project.projectId"
-          :key="project.projectId"
-          class="project-card">
-          <div
-            class="project-cover"
-            :class="'project-cover-' + (index % 3)"
-            aria-hidden="true">
-            <span>0{{ index + 1 }}</span
-            ><AppIcon :name="['spark', 'layers', 'code'][index % 3]" /><span>{{
-              project.date || $t('ui.projects.archive')
-            }}</span>
-          </div>
-          <div class="project-body">
-            <h3>{{ project.title }}</h3>
-            <p>{{ project.subtitle }}</p>
-            <div class="project-actions">
-              <a
-                v-if="project.url"
-                class="text-link"
-                :href="project.url"
-                target="_blank"
-                rel="noopener noreferrer"
-                >{{ $t('ui.projects.open') }}<AppIcon name="external" /></a
-              ><button
-                class="project-details-toggle"
-                type="button"
-                :aria-label="$t('ui.projects.details') + ': ' + project.title"
-                :aria-expanded="expandedItems.has(project.projectId)"
-                :aria-controls="project.projectId + '-details'"
-                @click="toggleDescription(project.projectId)">
-                <AppIcon
-                  :name="
-                    expandedItems.has(project.projectId) ? 'minus' : 'plus'
-                  " />
-              </button>
-            </div>
-            <!-- Descriptions are authored in the bundled locale files. -->
-            <!-- eslint-disable vue/no-v-html -->
-            <div
-              v-show="expandedItems.has(project.projectId)"
-              :id="project.projectId + '-details'"
-              class="project-description"
-              v-html="project.content"></div>
-            <!-- eslint-enable vue/no-v-html -->
-            <div
-              v-if="expandedItems.has(project.projectId)"
-              class="project-share">
-              <button
-                class="text-link project-copy"
-                type="button"
-                :aria-label="$t('ui.projects.copyLink') + ': ' + project.title"
-                :disabled="copyFeedback.status === 'pending'"
-                @click="copyProjectLink(project)">
-                {{ $t('ui.projects.copyLink') }}
-              </button>
-              <template v-if="copyFeedback.projectId === project.projectId">
-                <p
-                  v-if="copyFeedback.status !== 'pending'"
-                  class="project-copy-status"
-                  role="status"
-                  aria-atomic="true">
-                  {{
-                    $t(
-                      copyFeedback.status === 'success'
-                        ? 'ui.projects.linkCopied'
-                        : 'ui.projects.copyFailed'
-                    )
-                  }}
-                </p>
-                <template v-if="copyFeedback.status === 'manual'">
-                  <label :for="project.projectId + '-link'">{{
-                    $t('ui.projects.manualLink')
-                  }}</label>
-                  <input
-                    :id="project.projectId + '-link'"
-                    class="project-link-input"
-                    type="text"
-                    readonly
-                    :value="copyFeedback.url"
-                    @focus="$event.target.select()"
-                    @click="$event.target.select()" />
-                </template>
-              </template>
-            </div>
-          </div>
-        </article>
-      </div>
-      <div v-if="!normalizedQuery" class="projects-more">
-        <button
-          class="button button-outline"
-          type="button"
-          :aria-expanded="showAll"
-          aria-controls="projects"
-          @click="showAll = !showAll">
-          {{ $t(showAll ? 'ui.projects.less' : 'ui.projects.more')
-          }}<AppIcon :name="showAll ? 'minus' : 'plus'" />
-        </button>
-      </div>
+      </template>
     </div>
   </section>
 </template>
@@ -209,7 +244,8 @@ const PROJECT_IDS = {
   'http://filme.thik.co': 'project-indica-filme',
   'https://play.google.com/store/apps/details?id=maissangue.ifal.edu.br':
     'project-mais-sangue',
-  'https://github.com/ovictoraurelio/neuralnetworkjs': 'project-neural-network-js',
+  'https://github.com/ovictoraurelio/neuralnetworkjs':
+    'project-neural-network-js',
   'https://play.google.com/store/apps/details?id=br.com.septo.ouvidoabsoluto':
     'project-ouvido-absoluto',
   'http://victoraurelio.com/boutique': 'project-boutique-app',
@@ -237,6 +273,7 @@ const normalizeSearch = (text) =>
 export default {
   components: { AppIcon },
   data: () => ({
+    enhanced: false,
     expandedItems: new Set(),
     showAll: false,
     searchQuery: '',
@@ -300,6 +337,7 @@ export default {
     }
   },
   mounted() {
+    this.enhanced = true
     this.searchQuery = readProjectSearch(window.location.search)
     this.openPermalink(this.$route, true)
     this.syncSearchUrl()
@@ -424,6 +462,19 @@ export default {
 </script>
 
 <style scoped>
+.project-native .project-body > .text-link,
+.project-native summary {
+  margin-top: 16px;
+  min-height: 44px;
+  padding-block: 10px;
+  scroll-margin-block: 120px 24px;
+}
+.project-native summary {
+  cursor: pointer;
+}
+.project-native .project-body {
+  overflow-wrap: anywhere;
+}
 .project-card {
   scroll-margin-top: 110px;
 }
