@@ -15,6 +15,7 @@
   "node_modules/vue-i18n/dist/vue-i18n.runtime.mjs": [],
   "plugin-vue:export-helper": [],
   "src/components/AppIcon.vue": [],
+  "src/components/SiteHeader.vue?vue&type=style&index=0&scoped=true&lang.css": [],
   "src/components/SiteHeader.vue": [],
   "src/components/Footer.vue": [],
   "src/components/CookieConsent.vue": [],
