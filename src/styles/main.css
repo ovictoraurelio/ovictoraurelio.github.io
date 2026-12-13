@@ -946,6 +946,10 @@ summary::-webkit-details-marker {
   left: 20px;
   z-index: 40;
   width: min(410px, calc(100% - 40px));
+  max-height: calc(100vh - 40px);
+  max-height: calc(100dvh - 40px);
+  overflow-y: auto;
+  scroll-padding-block: 8px;
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--radius);
@@ -1760,6 +1764,8 @@ summary::-webkit-details-marker {
     bottom: 12px;
     left: 12px;
     width: calc(100% - 24px);
+    max-height: calc(100vh - 24px);
+    max-height: calc(100dvh - 24px);
     padding: 18px;
   }
   .page-intro {
