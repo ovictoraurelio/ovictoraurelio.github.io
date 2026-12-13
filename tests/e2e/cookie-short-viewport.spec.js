@@ -27,6 +27,8 @@ const geometry = locator => locator.evaluate(element => {
       rect.right <= Math.min(innerWidth, clip.right),
     hit: element.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)),
     outline: style.outlineStyle, outlineWidth: style.outlineWidth,
+    focusRingReachable: rect.top - 7 >= Math.max(0, clip.top + 1) &&
+      rect.bottom + 7 <= Math.min(innerHeight, clip.bottom - 1),
     scrollTop: banner.scrollTop, scrollHeight: banner.scrollHeight,
     clientHeight: banner.clientHeight,
     overflow: document.documentElement.scrollWidth - innerWidth
@@ -84,6 +86,7 @@ for (const locale of ['pt-BR', 'en-US']) {
           expect(state.hit).toBe(true)
           expect(state.outline).toBe('solid')
           expect(state.outlineWidth).toBe('2px')
+          expect(state.focusRingReachable).toBe(true)
           await screenshot(page, `${locale}-${width}x${height}-${selector.includes('close') ? 'close' : selector.includes('button') ? 'accept' : 'privacy'}-focus`)
         }
         await page.keyboard.press('Tab')

@@ -949,6 +949,7 @@ summary::-webkit-details-marker {
   max-height: calc(100vh - 40px);
   max-height: calc(100dvh - 40px);
   overflow-y: auto;
+  scroll-padding-block: 8px;
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--radius);
