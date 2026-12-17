@@ -36,5 +36,10 @@
     "vite-ssg": "^0.19.0",
     "windicss": "^3.5.1",
     "@playwright/test": "^1.63.0"
+  },
+  "overrides": {
+    "@intlify/bundle-utils": {
+      "@intlify/message-compiler": "11.4.27"
+    }
   }
 }
