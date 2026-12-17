@@ -45,6 +45,10 @@
               ? $t('ui.projects.results', visibleProjects.length)
               : ''
           }}
+          <span
+            v-if="normalizedQuery && !localMatches.length && visibleProjects.length">
+            {{ $t('ui.projects.translationMatch') }}
+          </span>
         </p>
         <div v-if="copyFeedback.projectId === 'search'" class="project-share">
           <p
@@ -192,6 +196,8 @@
 </template>
 
 <script>
+import en from '../locales/en'
+import pt from '../locales/pt'
 import AppIcon from './AppIcon.vue'
 import {
   PROJECT_SEARCH_PARAM,
@@ -254,25 +260,24 @@ export default {
       return normalizeSearch(this.searchQuery)
     },
     projects() {
-      const items = this.$tm('projects.items') || []
-      return Object.values(items)
-        .filter((item) => item.title)
-        .map((item) => {
-          const project = Object.fromEntries(
-            Object.entries(item).map(([key, value]) => [key, this.$rt(value)])
-          )
-          return { ...project, projectId: PROJECT_IDS[project.url] }
-        })
+      return this.resolveProjects(this.$tm('projects.items') || [])
+    },
+    localMatches() {
+      return this.projects.filter(this.matchesSearch)
     },
     visibleProjects() {
       if (this.normalizedQuery) {
-        return this.projects.filter((project) => {
-          // Only bundled, authored HTML is stripped. The query stays plain text.
-          const details = project.content.replace(/<[^>]*>/g, ' ')
-          return normalizeSearch(
-            [project.title, project.subtitle, details].join(' ')
-          ).includes(this.normalizedQuery)
-        })
+        if (this.localMatches.length) return this.localMatches
+        const otherLocale = this.$i18n.locale === 'pt' ? en : pt
+        const ids = new Set(
+          this.resolveProjects(otherLocale.projects.items)
+            .filter(this.matchesSearch)
+            .map((project) => project.projectId)
+        )
+        // Keep the visitor's language and catalog order, even if translations move.
+        return this.projects.filter(
+          (project) => project.projectId && ids.has(project.projectId)
+        )
       }
       if (this.showAll) return this.projects
       const featuredUrls = [
@@ -343,6 +348,23 @@ export default {
     cancelAnimationFrame(this.permalinkFrame)
   },
   methods: {
+    resolveProjects(items) {
+      return Object.values(items)
+        .filter((item) => item.title)
+        .map((item) => {
+          const project = Object.fromEntries(
+            Object.entries(item).map(([key, value]) => [key, this.$rt(value)])
+          )
+          return { ...project, projectId: PROJECT_IDS[project.url] }
+        })
+    },
+    matchesSearch(project) {
+      // Only bundled, authored HTML is stripped. The query stays plain text.
+      const details = project.content.replace(/<[^>]*>/g, ' ')
+      return normalizeSearch(
+        [project.title, project.subtitle, details].join(' ')
+      ).includes(this.normalizedQuery)
+    },
     restoreSearchHistory() {
       this.restoringSearch = true
     },

@@ -119,6 +119,7 @@ export default {
         `${named('count')} projeto encontrado.`,
         `${named('count')} projetos encontrados.`
       ]),
+    translationMatch: 'O termo aparece apenas na versão em inglês.',
     emptySearch: 'Tente outro termo ou limpe a busca.',
     more: 'Ver todos os projetos',
     less: 'Mostrar seleção'
