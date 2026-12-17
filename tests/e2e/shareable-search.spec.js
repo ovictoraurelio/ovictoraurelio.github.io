@@ -351,3 +351,66 @@ for (const locale of ['pt', 'en']) {
     })
   }
 }
+
+const translations = {
+  pt: { term: 'consumo mensal', status: '1 projeto encontrado. O termo aparece apenas na versão em inglês.' },
+  en: { term: 'monthly energy', status: '1 project found. The term appears only in the Portuguese version.' }
+}
+
+for (const source of ['pt', 'en']) {
+  const target = source === 'pt' ? 'en' : 'pt'
+  test(`link da busca recupera o projeto na tradução do visitante (${source} para ${target})`, async ({ page, context, browser }) => {
+    await prepare(page, source)
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+    await page.goto('/home?ref=share#projects')
+    const { term } = translations[source]
+    await page.getByRole('searchbox').fill(term)
+    await expect(page.locator('.project-card')).toHaveId('project-energia-consumida')
+    await page.getByRole('button', { name: labels[source].copy }).click()
+    await expect(page.locator('.search-copy-status')).toHaveText(labels[source].success)
+    const url = new URL(await page.evaluate(() => navigator.clipboard.readText()))
+    expect(url.searchParams.get('projectSearch')).toBe(term)
+    const recipient = await browser.newContext({
+      serviceWorkers: 'block',
+      storageState: { cookies: [], origins: [{
+        origin: new URL(baseURL).origin, localStorage: [{ name: 'preferredLocale', value: target }]
+      }] }
+    })
+    try {
+      await blockExternal(recipient)
+      await recipient.addCookies([{ name: 'cookiesAccepted', value: 'true', url: baseURL }])
+      const other = await recipient.newPage()
+      const path = url.pathname + url.search + url.hash
+      await other.goto(path)
+      const search = other.getByRole('searchbox')
+      const card = other.locator('.project-card')
+      for (const phase of ['entry', 'reload']) {
+        if (phase === 'reload') await other.reload()
+        await expect(search).toHaveValue(term)
+        await expect(card).toHaveId('project-energia-consumida')
+        await expect(other.getByRole('status')).toHaveText(translations[target].status)
+        expect(await other.evaluate(() => localStorage.preferredLocale)).toBe(target)
+        expect(other.url()).toBe(baseURL + path)
+      }
+      await search.focus()
+      for (let i = 0; i < 4; i++) await other.keyboard.press('Tab')
+      await expect(card.locator('.project-details-toggle')).toBeFocused()
+      await other.keyboard.press('Enter')
+      await expect(card.locator('.project-description')).toContainText(translations[target].term)
+      await other.getByRole('button', { name: target === 'pt' ? 'Limpar busca' : 'Clear search' }).click()
+      await expect(search).toBeFocused()
+      await expect(card).toHaveCount(3)
+      await expect(other).toHaveURL('/home?ref=share#projects')
+    } finally { await recipient.close() }
+  })
+}
+
+test('mantém a ordem da tradução e prioriza correspondências locais', async ({ page }) => {
+  await prepare(page, 'pt')
+  await page.goto('/?projectSearch=%20SySTem%20#projects')
+  const ids = () => page.locator('.project-card').evaluateAll(cards => cards.map(card => card.id))
+  await expect.poll(ids).toEqual(['project-absens', 'project-nutricao-total', 'project-energia-consumida'])
+  await page.getByRole('searchbox').fill('app')
+  await expect.poll(ids).toEqual(['project-absens', 'project-nutricao-total', 'project-boutique-app'])
+  await expect(page.getByRole('status')).toHaveText('3 projetos encontrados.')
+})
