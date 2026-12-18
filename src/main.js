@@ -141,6 +141,24 @@ const globalState = reactive({
   openSite: false
 })
 
+const preserveCalendarFocus = (active) => {
+  if (!active?.matches('.calendar-options a')) return
+  // The client replaces the static links and the router resets scroll on startup.
+  requestAnimationFrame(() => {
+    if (
+      active.isConnected ||
+      document.activeElement !== document.body ||
+      !document.hasFocus()
+    )
+      return
+    const target = active.id
+      ? document.getElementById(active.id)
+      : document.querySelector('.calendar-alternative')
+    target?.focus({ preventScroll: true })
+    target?.scrollIntoView({ block: 'center' })
+  })
+}
+
 const preserveNavigationFocusOnMount = (app, isClient) => {
   let pending = null
   app.provide('takeNavigationMountFocus', () => {
@@ -152,6 +170,7 @@ const preserveNavigationFocusOnMount = (app, isClient) => {
 
   const mount = app.mount
   app.mount = (...args) => {
+    preserveCalendarFocus(document.activeElement)
     app.mount = mount
     const active = document.activeElement
     const selector = [
