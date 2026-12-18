@@ -1704,6 +1704,21 @@ summary::-webkit-details-marker {
   .timeline-row {
     padding-bottom: 24px;
   }
+  /* Keep the search label above the field and the focus ring clear of overlays. */
+  #project-search {
+    scroll-margin-block-start: 165px;
+  }
+  .project-search-controls button {
+    scroll-margin-block: 80px 12px;
+  }
+  /* Include the project title when tabbing back through similar actions. */
+  .project-actions > * {
+    scroll-margin-block: 260px 24px;
+  }
+  .app-container:has(> .cookie-consent-banner)
+    :is(.project-search-controls, .project-actions) > * {
+    scroll-margin-block-end: 220px;
+  }
   .project-cover {
     height: 170px;
   }
