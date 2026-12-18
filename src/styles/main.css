@@ -1798,6 +1798,15 @@ summary::-webkit-details-marker {
     grid-template-columns: 1fr;
     gap: 28px;
   }
+  /* Keep keyboard focus clear of the sticky header and the cookie notice. */
+  .calendar-options :is(.duration-button, .calendar-alternative) {
+    scroll-margin-block: 80px 12px;
+  }
+  .app-container:has(> .cookie-consent-banner)
+    :is(.calendar-options, .calendar-panel-heading)
+    :is(button, a, h2) {
+    scroll-margin-block-end: 220px;
+  }
   .calendar-options {
     grid-template-columns: 1fr 1fr;
     gap: 12px;
