@@ -167,6 +167,7 @@ export default {
     title: 'Qual é o próximo desafio?',
     description:
       'Conte um pouco sobre sua ideia, projeto ou oportunidade. Vou gostar de conhecer.',
+    unavailable: 'O formulário ainda não está disponível. Escreva para',
     direct: 'Prefere um contato direto?',
     meeting: 'Uma conversa com horário marcado',
     meetingDescription: 'Escolha um horário na minha agenda.',

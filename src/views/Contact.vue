@@ -8,8 +8,8 @@
     <div class="contact-layout">
       <aside class="contact-aside">
         <h2>{{ $t('ui.contact.direct') }}</h2>
-        <a class="contact-direct" href="mailto:contact@victoraurelio.com"
-          >contact@victoraurelio.com<AppIcon name="external"
+        <a class="contact-direct" :href="`mailto:${contactEmail}`"
+          >{{ contactEmail }}<AppIcon name="external"
         /></a>
         <p class="contact-location">
           <AppIcon name="pin" />{{ $t('infos.location') }}
@@ -27,9 +27,14 @@
         @submit.prevent="submitForm"
         @invalid.capture="recordNativeInvalid"
         @input="updateValidation"
-        @reset="resetValidation">
-        <p class="form-hint">{{ $t('ui.contact.hint') }}</p>
-        <fieldset :disabled="isSubmitting">
+        @reset="resetValidation"
+        @vue:mounted="isReady = true">
+        <p v-if="!isReady" class="contact-fallback">
+          {{ $t('ui.contact.unavailable') }}
+          <a :href="`mailto:${contactEmail}`">{{ contactEmail }}</a>
+        </p>
+        <p v-else class="form-hint">{{ $t('ui.contact.hint') }}</p>
+        <fieldset :disabled="!isReady || isSubmitting">
           <div class="form-row">
             <div class="form-group">
               <label for="name">{{ $t('contact.form.name') }}</label
@@ -271,6 +276,8 @@ export default {
         email: '',
         message: ''
       },
+      contactEmail: 'contact@victoraurelio.com',
+      isReady: false,
       isSubmitting: false,
       formStatus: null,
       validationErrorKey: null,
