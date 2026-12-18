@@ -40,8 +40,7 @@
                 : $t('ui.history.entries.' + index + '.date')
             }}</span>
           </div>
-          <h3
-            :tabindex="!getLink(history) && index === previewSize ? -1 : null">
+          <h3 :tabindex="index === previewSize ? -1 : null">
             <a
               v-if="getLink(history)"
               :href="getLink(history)"
@@ -89,13 +88,21 @@ export default {
   },
   methods: {
     async toggleHistory({ currentTarget: button, detail }) {
+      const active = document.activeElement
       this.showAll = !this.showAll
       await this.$nextTick()
+      if (document.activeElement !== active) return
+
       const first = this.$el.querySelectorAll('.timeline-row')[this.previewSize]
-      const target = first?.querySelector('h3 a, h3[tabindex]') || button
+      const heading = first?.querySelector('h3')
+      const target = heading?.querySelector('a') || heading || button
       this.reveal(target, first)
-      // Pointer users keep their native focus. Keyboard users continue in order.
-      if (detail === 0) target.focus({ preventScroll: true })
+      if (detail === 0) {
+        target.focus({ preventScroll: true })
+      } else if (heading && active === button) {
+        // Start the next Tab at the first new link, before the rest of the list.
+        heading.focus({ preventScroll: true, focusVisible: false })
+      }
     },
     keepFocusVisible({ target }) {
       if (
