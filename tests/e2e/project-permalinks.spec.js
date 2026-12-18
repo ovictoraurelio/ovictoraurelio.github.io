@@ -330,3 +330,127 @@ test('rolagem durante a carga tem prioridade sobre o link do projeto', async ({ 
   await expect(page.locator('#project-cep')).not.toBeInViewport()
   await expect(page.locator('#project-cep')).not.toBeFocused()
 })
+
+const settle = (page) => page.evaluate(() => new Promise((resolve) =>
+  requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+))
+
+const duringStaticPage = async (page, interact) => {
+  await prepare(page)
+  await page.setViewportSize({ width: 390, height: 844 })
+  let release
+  const gate = new Promise((resolve) => { release = resolve })
+  await page.route(/\/assets\/app\.[^/]+\.js$|\/src\/main\.js$/, async (route) => {
+    await gate
+    await route.fallback()
+  })
+  await page.goto('/#project-cep', { waitUntil: 'commit' })
+  try {
+    await expect(page.locator('.site-header')).toBeVisible()
+    await expect(page.locator('.site-header')).not.toHaveClass(/is-enhanced/)
+    await interact()
+  } finally {
+    release()
+  }
+  await page.waitForLoadState()
+  await expect(page.locator('.site-header')).toHaveClass(/is-enhanced/)
+  await settle(page)
+}
+
+const returnToCep = async (page, repeat = false) => {
+  await page.locator('.main-nav a[href="/#projects"]').click({ noWaitAfter: true })
+  await expect(page).toHaveURL(/#projects$/)
+  const travel = async (delta) => {
+    await page.evaluate((step) => new Promise((resolve) => {
+      window.addEventListener('hashchange', () => resolve(), { once: true })
+      history.go(step)
+    }), delta)
+    await settle(page)
+  }
+  await travel(-1)
+  if (repeat) {
+    await travel(1)
+    await travel(-1)
+  }
+  await expect(page).toHaveURL(/#project-cep$/)
+}
+
+const checkArrival = async (page) => {
+  const card = page.locator('#project-cep')
+  await expect(card).toHaveCount(1)
+  await expect(card.locator('.project-description')).toBeVisible()
+  const top = await card.evaluate((element) => element.getBoundingClientRect().top)
+  expect(Math.abs(top - 110)).toBeLessThan(2)
+  await page.keyboard.press('Tab')
+  await expect(card.locator('.project-actions a')).toBeFocused()
+}
+
+for (const key of ['Shift', 'Control', 'Alt', 'Meta']) {
+  test(`modificador isolado durante a carga mantém o projeto: ${key}`, async ({ page }) => {
+    await duringStaticPage(page, () => page.keyboard.press(key))
+    await checkArrival(page)
+  })
+}
+
+for (const repeat of [false, true]) {
+  test(`retorno ao projeto antes da montagem com ${repeat ? 'duas travessias' : 'uma travessia'} de volta`, async ({ page }) => {
+    await duringStaticPage(page, () => returnToCep(page, repeat))
+    await checkArrival(page)
+  })
+}
+
+for (const id of ['project-absens', 'project-cep']) {
+  test(`roda após nova chegada durante a carga prevalece em ${id}`, async ({ page }) => {
+    let position
+    await duringStaticPage(page, async () => {
+      if (id === 'project-cep') await returnToCep(page)
+      else await page.evaluate(() => { location.hash = 'project-absens' })
+      await settle(page)
+      const before = await page.evaluate(() => scrollY)
+      await page.mouse.wheel(0, 650)
+      await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(before + 100)
+      await settle(page)
+      position = await page.evaluate(() => scrollY)
+    })
+    const card = page.locator('#' + id)
+    await expect(card).toHaveCount(1)
+    await expect(card.locator('.project-description')).toBeVisible()
+    await expect(card).not.toBeFocused()
+    expect(await page.evaluate(() => scrollY)).toBe(position)
+  })
+}
+
+test('Tab durante a carga mantém a escolha de navegação', async ({ page }) => {
+  await duringStaticPage(page, async () => {
+    for (let i = 0; i < 3; i++) await page.keyboard.press('Tab')
+    await expect(page.locator('.main-nav a[href="/#about"]')).toBeFocused()
+  })
+  await expect(page.locator('.main-nav a[href="/#about"]')).toBeFocused()
+  await expect(page.locator('.menu-toggle')).toHaveAttribute('aria-expanded', 'true')
+  await expect(page.locator('#project-cep')).not.toBeInViewport()
+})
+
+test('remontagem antes de load não reutiliza a chegada inicial', async ({ page }) => {
+  await prepare(page)
+  let release
+  const gate = new Promise((resolve) => { release = resolve })
+  await page.route(/\/victor-aurelio\.(webp|jpg)$/, async (route) => {
+    await gate
+    await route.fallback()
+  })
+  try {
+    await page.goto('/#project-cep', { waitUntil: 'domcontentloaded' })
+    await expect(page.locator('#project-cep-details')).toBeVisible()
+    await settle(page)
+    const visit = (url) => page.evaluate((path) =>
+      document.querySelector('#app').__vue_app__.config.globalProperties.$router.push(path), url)
+    await visit('/contact')
+    await expect(page.locator('#projects')).toHaveCount(0)
+    await visit('/#project-cep')
+    await settle(page)
+    expect(await page.evaluate(() => document.readyState)).toBe('interactive')
+    await checkArrival(page)
+  } finally {
+    release()
+  }
+})
