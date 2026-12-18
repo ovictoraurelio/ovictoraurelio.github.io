@@ -1,6 +1,6 @@
 import { ViteSSG } from 'vite-ssg'
 import { createI18n } from 'vue-i18n'
-import { reactive, ref, watch } from 'vue'
+import { reactive, watch } from 'vue'
 
 import App from './App.vue'
 import 'virtual:windi.css'
@@ -219,8 +219,7 @@ export const createApp = ViteSSG(
     app.config.globalProperties.$isMobile = isMobile
     app.config.globalProperties.$globalState = globalState
 
-    const localizedHead = ref({})
-    head.addHeadObjs(localizedHead)
+    const localizedHead = head.push({})
 
     const updateMetaTags = (localeValue, route) => {
       const config = getLocaleMeta(localeValue)
@@ -237,7 +236,7 @@ export const createApp = ViteSSG(
         ? 'Página não encontrada / Page not found | Victor Aurélio'
         : pageTitle || config.ogTitle
 
-      localizedHead.value = {
+      localizedHead.patch({
         title,
         htmlAttrs: {
           lang: config.htmlLang
@@ -290,8 +289,7 @@ export const createApp = ViteSSG(
             content: config.twitterDescription
           }
         ]
-      }
-      if (typeof document !== 'undefined') head.updateDOM(document)
+      })
     }
 
     watch(

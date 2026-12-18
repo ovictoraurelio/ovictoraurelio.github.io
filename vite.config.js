@@ -1,25 +1,28 @@
 import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import WindiCSS from 'vite-plugin-windicss'
-import vueI18n from '@intlify/vite-plugin-vue-i18n'
 import eslintPlugin from 'vite-plugin-eslint'
 
 import path from 'path'
 
 // https://vitejs.dev/config/
 export default defineConfig({
-  build: {},
+  ssgOptions: { concurrency: 1 },
+  build: {
+    rollupOptions: { output: { entryFileNames: 'assets/[name].[hash].js' } }
+  },
   plugins: [
     eslintPlugin(),
     vue(),
-    WindiCSS(),
-    vueI18n({
-      include: path.resolve(__dirname, 'src/locales/**')
-    })
+    WindiCSS()
   ],
-  define: { 'process.env': {} },
+  define: {
+    'process.env': {},
+    __VUE_I18N_LEGACY_API__: false
+  },
   resolve: {
     alias: {
+      'vue-i18n': 'vue-i18n/dist/vue-i18n.runtime.esm-bundler.js',
       '@': path.resolve(__dirname, 'src')
     }
   }
