@@ -1,7 +1,7 @@
 <template>
   <header
     class="site-header"
-    :class="{ 'is-enhanced': enhanced }"
+    :class="{ 'is-enhanced': enhanced, 'menu-open': menuOpen }"
     @keydown.esc="closeMenu"
     @focusout="closeMenuOnExit">
     <div class="site-shell header-inner">
@@ -105,7 +105,7 @@ export default {
       await this.$nextTick()
     }
     if (request.wasLost() && target?.getClientRects().length) {
-      target.focus({ preventScroll: true })
+      target.focus({ preventScroll: !revealMenu })
     } else if (
       revealMenu &&
       !this.$refs.navigation.contains(document.activeElement)
@@ -157,6 +157,16 @@ export default {
   display: none;
 }
 @media (max-width: 800px) {
+  .site-header.menu-open {
+    z-index: 41;
+  }
+  .main-nav.is-open {
+    top: 100%;
+    max-height: calc(100vh - 100%);
+    max-height: calc(100dvh - 100%);
+    overflow-y: auto;
+    scroll-padding-block: 8px;
+  }
   .site-header:not(.is-enhanced) {
     position: static;
   }
