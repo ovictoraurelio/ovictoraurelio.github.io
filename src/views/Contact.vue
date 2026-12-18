@@ -24,6 +24,7 @@
       </aside>
       <form
         class="contact-form"
+        @focusin="revealControl"
         @submit.prevent="submitForm"
         @invalid.capture="recordNativeInvalid"
         @input="updateValidation"
@@ -287,6 +288,25 @@ export default {
     }
   },
   methods: {
+    revealControl({ target }) {
+      // Measure after the browser has scrolled the newly focused control.
+      requestAnimationFrame(() => {
+        if (!target.matches(':focus-visible')) return
+        const notice = document.querySelector('.cookie-consent-banner')
+        if (!notice) return
+        const banner = notice.getBoundingClientRect()
+        const control = target.getBoundingClientRect()
+        if (control.right <= banner.left || control.left >= banner.right) return
+
+        const header = document.querySelector('.site-header')
+        const top = header?.getBoundingClientRect().bottom || 0
+        const label = target.labels?.[0] || target
+        const above = label.getBoundingClientRect().top - top - 8
+        const below = control.bottom + 8 - banner.top
+        if (above < 0) window.scrollBy(0, above)
+        else if (below > 0) window.scrollBy(0, Math.min(above, below))
+      })
+    },
     recordNativeInvalid(event) {
       this.nativeInvalidFields[event.target.name] = true
     },
