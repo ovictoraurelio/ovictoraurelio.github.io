@@ -11,21 +11,25 @@
         role="group"
         :aria-label="$t('ui.calendar.select')">
         <p class="calendar-step">01 / {{ $t('ui.calendar.step') }}</p>
-        <button
+        <component
+          :is="interactive ? 'button' : 'a'"
           v-for="link in roamLinks"
           :id="link.id"
           :key="link.id"
           class="duration-button"
           :class="{ 'is-selected': selectedLink?.id === link.id }"
-          type="button"
+          v-bind="
+            interactive
+              ? { type: 'button', 'aria-pressed': selectedLink?.id === link.id }
+              : { href: link.url, target: '_blank', rel: 'noopener noreferrer' }
+          "
           :aria-label="$t(link.label)"
-          :aria-pressed="selectedLink?.id === link.id"
           @click="selectLink(link)">
           <span class="duration-title"
             ><AppIcon name="clock" />{{ $t(link.label) }}</span
           ><AppIcon :name="selectedLink?.id === link.id ? 'check' : 'arrow'" />
           <p>{{ $t(link.description) }}</p>
-        </button>
+        </component>
         <p class="calendar-note">
           <AppIcon name="globe" />{{ $t('ui.calendar.note') }}
         </p>
@@ -130,6 +134,7 @@ export default {
   name: 'Calendar',
   components: { AppIcon },
   data: () => ({
+    interactive: typeof window !== 'undefined',
     selectedLink: null,
     status: 'idle',
     selectionVersion: 0,
