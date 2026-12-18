@@ -293,6 +293,9 @@ export default {
     updateValidation(event) {
       this.validationErrorKey = null
       const field = event.target
+      if (this.formStatus?.type === 'success' && field.value) {
+        this.formStatus = null
+      }
       if (Object.hasOwn(this.nativeInvalidFields, field.name)) {
         this.nativeInvalidFields[field.name] = !field.validity.valid
       }
