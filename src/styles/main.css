@@ -772,6 +772,28 @@ summary::-webkit-details-marker {
   justify-content: space-between;
   margin-top: 22px;
 }
+/* Leave room for the sticky header, labels and keyboard focus outline. */
+#project-search {
+  scroll-margin-block-start: 165px;
+}
+.project-search-controls button,
+.projects-more button,
+.tools-details > summary {
+  scroll-margin-block: 100px 12px;
+}
+.project-actions > * {
+  /* Show the title with the action where the viewport has room. */
+  scroll-margin-block: min(260px, 50vh) 24px;
+}
+.app-container:has(> .cookie-consent-banner)
+  :is(
+    .project-search-controls > *,
+    .project-actions > *,
+    .projects-more button,
+    .tools-details > summary
+  ) {
+  scroll-margin-block-end: 220px;
+}
 .project-actions .text-link {
   font-size: 11px;
 }
@@ -1703,21 +1725,6 @@ summary::-webkit-details-marker {
   }
   .timeline-row {
     padding-bottom: 24px;
-  }
-  /* Keep the search label above the field and the focus ring clear of overlays. */
-  #project-search {
-    scroll-margin-block-start: 165px;
-  }
-  .project-search-controls button {
-    scroll-margin-block: 80px 12px;
-  }
-  /* Include the project title when tabbing back through similar actions. */
-  .project-actions > * {
-    scroll-margin-block: 260px 24px;
-  }
-  .app-container:has(> .cookie-consent-banner)
-    :is(.project-search-controls, .project-actions) > * {
-    scroll-margin-block-end: 220px;
   }
   .project-cover {
     height: 170px;
