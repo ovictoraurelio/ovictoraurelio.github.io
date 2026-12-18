@@ -145,7 +145,13 @@
             </button>
             <p>
               {{ $t('ui.contact.privacy') }}
-              <RouterLink to="/privacy">{{ $t('footer.privacy') }}</RouterLink>
+              <a
+                class="inline-block"
+                href="/privacy"
+                target="_blank"
+                rel="noopener noreferrer">
+                {{ $t('footer.privacy') }} ({{ $t('ui.contact.opensInNewTab') }})
+              </a>
             </p>
           </div>
         </fieldset>
