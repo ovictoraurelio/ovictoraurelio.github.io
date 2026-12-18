@@ -1550,6 +1550,10 @@ summary::-webkit-details-marker {
   .hero-copy {
     padding-top: 0;
   }
+  /* Reserve room for the sticky header, cookie notice and focus outline. */
+  .app-container:has(> .cookie-consent-banner) .hero-copy a {
+    scroll-margin-block: 80px 220px;
+  }
   .hero .eyebrow {
     font-size: 9px;
   }
