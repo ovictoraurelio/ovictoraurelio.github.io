@@ -145,7 +145,7 @@ const globalState = reactive({
 const preserveNavigationFocusOnMount = (app, isClient) => {
   let pending = null
   let skills = null
-  app.provide('skillsOwnMount', () => Boolean(skills?.ownsPosition))
+  app.provide('getSkillsMount', () => skills)
   app.provide('takeNavigationMountFocus', () => {
     const request = pending
     pending = null

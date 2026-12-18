@@ -3,6 +3,16 @@ import { nextTick } from 'vue'
 const summary = '.tools-details > summary'
 const followingLink = '.closing-section a[href="/calendar"]'
 
+const hasKeyboardFocus = (element) => {
+  try {
+    return element.matches(':focus-visible')
+  } catch (error) {
+    // Older engines cannot distinguish keyboard focus from a tap.
+    if (error.name === 'SyntaxError') return false
+    throw error
+  }
+}
+
 // ViteSSG replaces the prerendered DOM. Read native state at the last possible
 // moment, including a Tab that already moved beyond the disclosure.
 export function captureSkills() {
@@ -16,9 +26,12 @@ export function captureSkills() {
     ? followingLink
     : null
   if (!open && !selector) return
-  const keyboard = selector && active.matches(':focus-visible')
+  const keyboard = selector && hasKeyboardFocus(active)
   const top = selector && active.getBoundingClientRect().top
-  const href = window.location.href
+  let href = window.location.href
+  const acceptSearchNormalization = (before, after) => {
+    if (before === href && window.location.href === after) href = after
+  }
 
   const restore = () => {
     const replacement = document.querySelector('.tools-details')
@@ -41,7 +54,13 @@ export function captureSkills() {
     const { signal } = controller
     const dispose = () => controller.abort()
     let version = 0
-    const interrupt = () => {
+    const interrupt = (event) => {
+      if (
+        event.type === 'keydown' &&
+        ['Shift', 'Control', 'Alt', 'Meta'].includes(event.key) &&
+        event.getModifierState(event.key)
+      )
+        return
       version++
     }
     for (const event of [
@@ -128,5 +147,5 @@ export function captureSkills() {
       })
     )
   }
-  return { ownsPosition: Boolean(selector), restore }
+  return { ownsPosition: Boolean(selector), restore, acceptSearchNormalization }
 }
