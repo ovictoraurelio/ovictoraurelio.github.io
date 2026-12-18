@@ -33,26 +33,41 @@
     <script>
       if (
         ['/', '/home'].includes(location.pathname) &&
-        location.hash.startsWith('#project-')
+        /^#project-[a-z0-9-]{1,64}$/.test(location.hash)
       ) {
         const entry = document.currentScript
         const controller = new AbortController()
-        entry.dataset.projectArrival = location.hash
-        const cancel = () => {
-          entry.dataset.cancelled = 'true'
-          controller.abort()
+        const options = { capture: true, passive: true, signal: controller.signal }
+        const arrival = { cancelled: false, traversed: false, controller }
+        entry.dataset.projectArrival = ''
+        entry.arrival = arrival
+
+        const cancel = (event) => {
+          if (event.type === 'keydown' && event.getModifierState(event.key)) return
+          arrival.cancelled = true
+          // Until Vue consumes the marker, a new navigation can supersede input.
+          if (!entry.isConnected) controller.abort()
         }
-        // Native fragment scrolling and scroll restoration are not user input.
-        const events = ['keydown', 'pointerdown', 'click', 'wheel', 'focusin', 'hashchange', 'popstate']
-        for (const type of events) {
-          window.addEventListener(type, cancel, {
-            capture: true, passive: true, signal: controller.signal
-          })
+        let hash = location.hash
+        const navigate = (event) => {
+          // A single traversal can emit both popstate and hashchange.
+          if (event.type === 'hashchange' && location.hash === hash) return
+          if (!entry.isConnected) return cancel(event)
+          hash = location.hash
+          arrival.traversed = true
+          arrival.cancelled = false
         }
-        window.addEventListener('load', () => requestAnimationFrame(() => {
-          controller.abort()
-          entry.remove()
-        }), { once: true })
+        for (const type of ['keydown', 'pointerdown', 'click', 'wheel', 'focusin']) {
+          window.addEventListener(type, cancel, options)
+        }
+        window.addEventListener('popstate', navigate, options)
+        window.addEventListener('hashchange', navigate, options)
+        window.addEventListener('load', () => {
+          if (entry.isConnected) {
+            entry.remove()
+            controller.abort()
+          }
+        }, { once: true, signal: controller.signal })
       }
     </script>
     <div id="app"></div>
