@@ -1395,6 +1395,12 @@ summary::-webkit-details-marker {
   .hero-copy {
     padding-top: 14px;
   }
+  .timeline :is(a, button) {
+    scroll-margin-block: 82px 12px;
+  }
+  .app-container:has(> .cookie-consent-banner) .timeline :is(a, button) {
+    scroll-margin-block-end: min(220px, 100vh - 136px);
+  }
   /* Leave space for the header and focused button even on short screens. */
   .app-container:has(> .cookie-consent-banner) .hero-copy a {
     scroll-margin-block: 82px min(220px, 100vh - 136px);
