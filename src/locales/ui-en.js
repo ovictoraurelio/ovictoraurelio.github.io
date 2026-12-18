@@ -167,6 +167,7 @@ export default {
     title: 'What’s the next challenge?',
     description:
       'Tell me about your idea, project or opportunity. I’d love to hear about it.',
+    unavailable: 'The form is not ready yet. Email me at',
     direct: 'Prefer to reach out directly?',
     meeting: 'Make time for a conversation',
     meetingDescription: 'Find a time on my calendar.',

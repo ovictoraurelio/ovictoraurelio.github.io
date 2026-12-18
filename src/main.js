@@ -154,6 +154,11 @@ const preserveNavigationFocusOnMount = (app, isClient) => {
   app.mount = (...args) => {
     app.mount = mount
     const active = document.activeElement
+    const contactLink = active?.matches('.contact-layout a')
+    const wasLost = () =>
+      !active.isConnected &&
+      document.activeElement === document.body &&
+      document.hasFocus()
     const selector = [
       '.brand',
       '.main-nav a[href="/#about"]',
@@ -164,16 +169,24 @@ const preserveNavigationFocusOnMount = (app, isClient) => {
       '.header-contact'
     ].find((candidate) => active?.matches('.site-header ' + candidate))
     if (selector) {
-      pending = {
-        selector,
-        wasLost: () =>
-          !active.isConnected &&
-          document.activeElement === document.body &&
-          document.hasFocus()
-      }
+      pending = { selector, wasLost }
     }
     try {
-      return mount(...args)
+      const result = mount(...args)
+      if (contactLink && wasLost()) {
+        // Wait for the router's initial scroll before revealing the replacement link.
+        requestAnimationFrame(() => {
+          if (!wasLost()) return
+          const links = document.querySelectorAll('.contact-layout a')
+          const target = Array.from(links).find(
+            (link) =>
+              link.origin === active.origin && link.pathname === active.pathname
+          )
+          target?.focus({ preventScroll: true })
+          target?.scrollIntoView({ block: 'center' })
+        })
+      }
+      return result
     } finally {
       pending = null
     }
