@@ -60,6 +60,49 @@ const historyState = (page) => page.evaluate(() => ({
 for (const locale of ['pt', 'en']) {
   const labels = copy[locale]
 
+  test(`expansão por teclado alcança os novos projetos e volta à seleção (${locale})`, async ({ page }) => {
+    await visit(page, locale)
+    const key = value => page.keyboard.press(value)
+    const more = page.getByRole('button', { name: labels.more })
+    const less = page.getByRole('button', { name: labels.less })
+    const ids = () => page.locator('#project-results article').evaluateAll(cards => cards.map(card => card.id))
+    const selection = await ids()
+    for (let i = 0; i < 60 && !await more.evaluate(el => el.matches(':focus')); i++)
+      await key('Tab')
+    await expect(more).toBeFocused()
+    await key(locale === 'pt' ? 'Enter' : 'Space')
+    await expect(less).toBeVisible()
+    const catalog = await ids()
+    const added = catalog.filter(id => !selection.includes(id))
+    expect(added).toHaveLength(8)
+    expect(added[0]).toBe('project-energia-consumida')
+    for (const id of catalog.slice(catalog.indexOf(added[0]))) {
+      const card = page.locator('#' + id)
+      const link = card.locator('.project-actions a')
+      await expect(link).toBeFocused()
+      await key('Tab')
+      await expect(card.locator('.project-details-toggle')).toBeFocused()
+      if (added.includes(id)) {
+        await key('Enter')
+        await expect(card.locator('.project-description')).toBeVisible()
+        await key('Space')
+        await expect(card.locator('.project-description')).toBeHidden()
+      }
+      await key('Tab')
+    }
+    await expect(less).toBeFocused()
+    await key('Space')
+    await expect(more).toBeFocused()
+    await expect(more).toBeInViewport()
+    expect(await ids()).toEqual(selection)
+    await key('Tab')
+    await expect(page.locator('.tools-details summary')).toBeFocused()
+    await key('Shift+Tab')
+    await expect(more).toBeFocused()
+    await key('Enter')
+    await expect(page.locator('#project-energia-consumida .project-actions a')).toBeFocused()
+  })
+
   test(`busca título, resumo e detalhes de todo o acervo (${locale})`, async ({ page }) => {
     await visit(page, locale, '/home?ref=project-search#projects')
     const before = await historyState(page)
