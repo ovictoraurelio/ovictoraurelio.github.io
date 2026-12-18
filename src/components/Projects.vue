@@ -182,7 +182,7 @@
           type="button"
           :aria-expanded="showAll"
           aria-controls="projects"
-          @click="showAll = !showAll">
+          @click="toggleProjects">
           {{ $t(showAll ? 'ui.projects.less' : 'ui.projects.more')
           }}<AppIcon :name="showAll ? 'minus' : 'plus'" />
         </button>
@@ -345,6 +345,27 @@ export default {
   methods: {
     restoreSearchHistory() {
       this.restoringSearch = true
+    },
+    async toggleProjects(event) {
+      const button = event.currentTarget
+      const previous = this.visibleProjects
+      this.showAll = !this.showAll
+      // Pointer users keep their scroll position. Keyboard clicks have no count.
+      if (event.detail !== 0) return
+
+      await this.$nextTick()
+      let target = button
+      if (this.showAll) {
+        // Featured projects are not a prefix of the full catalog.
+        const ids = new Set(previous.map((project) => project.projectId))
+        const first = this.visibleProjects.find((item) => !ids.has(item.projectId))
+        if (first)
+          target = document
+            .getElementById(first.projectId)
+            ?.querySelector('.project-actions a')
+      }
+      target?.scrollIntoView({ block: 'center', behavior: 'instant' })
+      target?.focus({ preventScroll: true })
     },
     syncSearchUrl() {
       const url = new URL(window.location.href)

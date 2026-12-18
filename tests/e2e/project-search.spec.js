@@ -57,8 +57,116 @@ const historyState = (page) => page.evaluate(() => ({
   url: location.href, length: history.length, writes: window.searchHistoryWrites
 }))
 
+const selection = ['project-absens', 'project-nutricao-total', 'project-neural-network-js']
+const catalog = [
+  'project-absens', 'project-nutricao-total', 'project-energia-consumida',
+  'project-indica-filme', 'project-mais-sangue', 'project-neural-network-js',
+  'project-ouvido-absoluto', 'project-boutique-app', 'project-boletim-ifal',
+  'project-apiobject', 'project-cep'
+]
+
+async function checkDestination(target) {
+  const state = await target.evaluate(async el => {
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    const rect = el.getBoundingClientRect()
+    const style = getComputedStyle(el)
+    const ring = parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset)
+    const header = document.querySelector('header').getBoundingClientRect()
+    const notice = document.querySelector('.cookie-consent-banner')?.getBoundingClientRect()
+    const points = [[0.5, 0.5], [0.15, 0.5], [0.85, 0.5], [0.5, 0.2], [0.5, 0.8]]
+    return {
+      focused: document.activeElement === el && el.matches(':focus-visible'),
+      outlined: style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) > 0,
+      inView: rect.top - ring >= header.bottom && rect.bottom + ring <= innerHeight &&
+        rect.left - ring >= 0 && rect.right + ring <= innerWidth,
+      clear: !notice || rect.bottom + ring <= notice.top || rect.top - ring >= notice.bottom ||
+        rect.right + ring <= notice.left || rect.left - ring >= notice.right,
+      hits: points.every(([x, y]) => el.contains(document.elementFromPoint(
+        rect.left + rect.width * x, rect.top + rect.height * y
+      )))
+    }
+  })
+  expect(state, target.toString()).toEqual({
+    focused: true, outlined: true, inView: true, clear: true, hits: true
+  })
+}
+
 for (const locale of ['pt', 'en']) {
   const labels = copy[locale]
+
+  for (const [width, height] of [[320, 568], [390, 844], [1366, 900]]) {
+    for (const open of [true, false]) {
+      test(`expansão por teclado (${locale}, ${width}px, aviso ${open ? 'aberto' : 'dispensado'})`, async ({ page }) => {
+        await page.setViewportSize({ width, height })
+        await page.addInitScript(value => localStorage.setItem('preferredLocale', value), locale)
+        if (!open) {
+          await page.goto('/')
+          await page.locator('.cookie-close').click()
+        }
+        await page.goto('/home#projects')
+        const url = page.url()
+        const key = value => page.keyboard.press(value)
+        const notice = page.locator('.cookie-consent-banner')
+        const more = page.getByRole('button', { name: labels.more, exact: true })
+        const less = page.getByRole('button', { name: labels.less, exact: true })
+        const energy = page.locator('#project-energia-consumida')
+        const firstLink = energy.locator('.project-actions a')
+        const ids = () => page.locator('#project-results article').evaluateAll(cards => cards.map(card => card.id))
+        const check = async (target, expanded) => {
+          await checkDestination(target)
+          await expect(expanded ? less : more).toHaveAttribute('aria-expanded', String(expanded))
+          expect(page.url()).toBe(url)
+          await expect(notice).toHaveCount(open ? 1 : 0)
+        }
+
+        await expect(page.getByRole('searchbox', { name: labels.search })).toBeVisible()
+        await expect(notice).toHaveCount(open ? 1 : 0)
+        expect(await ids()).toEqual(selection)
+        await key('Tab')
+        await expect(page.getByRole('searchbox')).toBeFocused()
+        for (const id of selection) {
+          await key('Tab')
+          await expect(page.locator('#' + id + ' .project-actions a')).toBeFocused()
+          await key('Tab')
+          await expect(page.locator('#' + id + ' .project-details-toggle')).toBeFocused()
+        }
+        await key('Tab')
+        await expect(more).toBeFocused()
+        await expect(more).toHaveAttribute('aria-expanded', 'false')
+        await key(open ? 'Enter' : 'Space')
+        await check(firstLink, true)
+        expect(await ids()).toEqual(catalog)
+        for (const id of catalog.slice(2)) {
+          const card = page.locator('#' + id)
+          await expect(card.locator('.project-actions a')).toBeFocused()
+          await key('Tab')
+          await expect(card.locator('.project-details-toggle')).toBeFocused()
+          if (!selection.includes(id)) {
+            await key('Enter')
+            await expect(card.locator('.project-description')).toBeVisible()
+            await key('Space')
+            await expect(card.locator('.project-description')).toBeHidden()
+          }
+          await key('Tab')
+        }
+        await expect(less).toBeFocused()
+        await key('Space')
+        await check(more, false)
+        expect(await ids()).toEqual(selection)
+        await key('Tab')
+        await expect(page.locator('.tools-details summary')).toBeFocused()
+        await key('Shift+Tab')
+        await expect(more).toBeFocused()
+        await key('Enter')
+        await check(firstLink, true)
+        expect(await ids()).toEqual(catalog)
+        await key('Tab')
+        await check(energy.locator('.project-details-toggle'), true)
+        await key('Shift+Tab')
+        await check(firstLink, true)
+      })
+    }
+  }
 
   test(`busca título, resumo e detalhes de todo o acervo (${locale})`, async ({ page }) => {
     await visit(page, locale, '/home?ref=project-search#projects')
