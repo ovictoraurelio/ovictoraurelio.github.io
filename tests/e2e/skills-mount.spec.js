@@ -109,6 +109,7 @@ for (const mode of ['closed', 'open', 'close', 'touch', 'read', 'back', 'other',
         return
       }
       if (mode === 'lateTab') {
+        await page.waitForSelector('header.is-enhanced', { state: 'attached' })
         await expect(summary).toBeFocused()
         await page.keyboard.press('Tab')
         await expect(page.locator('.closing-section a')).toBeFocused()
