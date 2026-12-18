@@ -283,3 +283,50 @@ for (const locale of ['pt', 'en']) {
     await expect(page.getByRole('textbox', { name: labels[locale].manual })).toHaveValue(publicOrigin + '/' + target)
   })
 }
+
+for (const [path, id, locale] of [
+  ['/', 'project-energia-consumida', 'pt'],
+  ['/home', 'project-cep', 'en'],
+  ['/', 'project-absens', 'en']
+]) {
+  test(`Tab continua no projeto ao abrir e recarregar ${path}#${id}`, async ({ page }) => {
+    await prepare(page, locale)
+    await page.goto(path + '#' + id)
+    const card = page.locator('#' + id)
+    for (const reload of [false, true]) {
+      if (reload) await page.reload()
+      await expect(card.locator('.project-description')).toBeVisible()
+      await expect(card).toBeInViewport()
+      await page.keyboard.press('Tab')
+      const action = card.locator('.project-actions a')
+      await expect(action).toBeFocused()
+      expect(await action.evaluate((link) => link.matches(':focus-visible'))).toBe(true)
+      await page.keyboard.press('Tab')
+      await expect(card.locator('.project-details-toggle')).toBeFocused()
+    }
+  })
+}
+
+test('rolagem durante a carga tem prioridade sobre o link do projeto', async ({ page }) => {
+  await prepare(page)
+  let release
+  const gate = new Promise((resolve) => { release = resolve })
+  await page.route(/\/assets\/app\.[^/]+\.js$|\/src\/main\.js$/, async (route) => {
+    await gate
+    await route.fallback()
+  })
+  await page.goto('/#project-cep', { waitUntil: 'commit' })
+  try {
+    await expect(page.locator('.site-header')).toBeVisible()
+    await page.mouse.wheel(0, 500)
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0)
+  } finally {
+    release()
+  }
+  await expect(page.locator('#project-cep-details')).toBeVisible()
+  await page.evaluate(() => new Promise((resolve) =>
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+  ))
+  await expect(page.locator('#project-cep')).not.toBeInViewport()
+  await expect(page.locator('#project-cep')).not.toBeFocused()
+})
