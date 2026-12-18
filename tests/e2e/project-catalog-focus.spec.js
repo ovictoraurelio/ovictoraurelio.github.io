@@ -86,3 +86,52 @@ for (const locale of ['pt-BR', 'en-US']) {
     }
   }
 }
+
+for (const locale of ['pt-BR', 'en-US']) {
+  for (const [width, height] of [[568, 320], [640, 440]]) {
+    test.describe(`busca após a trajetória em ${locale}, ${width}x${height}`, () => {
+      test.use({ locale, viewport: { width, height }, serviceWorkers: 'block' })
+
+      test('mantém o foco visível na ida e na volta com o aviso aberto', async ({ page, context, baseURL }) => {
+        await context.routeWebSocket('**/*', socket => socket.close())
+        await context.route('**/*', route => {
+          const req = route.request()
+          return new URL(req.url()).origin === new URL(baseURL).origin && req.method() === 'GET'
+            ? route.continue() : route.abort()
+        })
+        await page.goto(baseURL)
+        await expect(page.locator('.cookie-consent-banner')).toBeVisible()
+        const key = value => page.keyboard.press(value)
+        const toggle = page.locator('.timeline button')
+        const search = page.getByRole('searchbox')
+        for (const expanded of [false, true]) {
+          if (expanded) await key('Enter')
+          await expect(toggle).toHaveAttribute('aria-expanded', String(expanded))
+          for (let i = 0; i < 40 && !await page.locator('.timeline button:focus').count(); i++)
+            await key('Tab')
+          await expect(toggle).toBeFocused()
+          await key('Tab')
+          await checkFocus(search)
+          await key('Shift+Tab')
+          await expect(toggle).toBeFocused()
+        }
+        await key('Tab')
+        await page.keyboard.type('Energia Consumida')
+        await checkFocus(search)
+        const buttons = page.locator('.project-search-controls button')
+        const card = page.locator('#project-energia-consumida')
+        const path = [search, buttons.first(), buttons.last(), card.locator('.project-actions a'), card.locator('.project-details-toggle')]
+        for (const control of path.slice(1)) {
+          await key('Tab')
+          await checkFocus(control)
+        }
+        for (const control of path.slice(0, -1).reverse()) {
+          await key('Shift+Tab')
+          await checkFocus(control)
+        }
+        await expect(search).toHaveValue('Energia Consumida')
+        await expect(page.locator('.cookie-consent-banner')).toBeVisible()
+      })
+    })
+  }
+}

@@ -794,6 +794,13 @@ summary::-webkit-details-marker {
   ) {
   scroll-margin-block-end: 220px;
 }
+/* In short windows the label and the focused control cannot always fit together. */
+@media (max-width: 800px) and (max-height: 440px) {
+  .app-container:has(> .cookie-consent-banner)
+    :is(#project-search, .project-search-controls button, .project-actions > *) {
+    scroll-margin-block: max(82px, 100vh - 260px) min(220px, 59vh);
+  }
+}
 .project-actions .text-link {
   font-size: 11px;
 }
