@@ -236,7 +236,7 @@ const normalizeSearch = (text) =>
 
 export default {
   components: { AppIcon },
-  inject: ['getSkillsMount'],
+  inject: ['getDisclosureMount'],
   data: () => ({
     expandedItems: new Set(),
     showAll: false,
@@ -303,7 +303,7 @@ export default {
   mounted() {
     this.searchQuery = readProjectSearch(window.location.search)
     this.openPermalink(this.$route, true)
-    this.syncSearchUrl(this.getSkillsMount())
+    this.syncSearchUrl(this.getDisclosureMount())
     window.addEventListener('popstate', this.restoreSearchHistory)
     this.removeSearchHook = this.$router.beforeEach(() => {
       const current =
@@ -347,7 +347,7 @@ export default {
     restoreSearchHistory() {
       this.restoringSearch = true
     },
-    syncSearchUrl(skillsMount) {
+    syncSearchUrl(disclosureMount) {
       const before = window.location.href
       const url = new URL(before)
       if (!['/', '/home'].includes(url.pathname)) return
@@ -356,7 +356,7 @@ export default {
       else url.searchParams.delete(PROJECT_SEARCH_PARAM)
       if (url.href !== before) {
         window.history.replaceState(window.history.state, '', url.href)
-        skillsMount?.acceptSearchNormalization(before, url.href)
+        disclosureMount?.acceptSearchNormalization(before, url.href)
       }
     },
     async openPermalink(route, preserveSearch = false) {
@@ -380,8 +380,8 @@ export default {
       if (!preserveSearch) this.searchQuery = ''
       this.showAll = true
       this.expandedItems.add(project.projectId)
-      // Keep the project expanded without scheduling a stale scroll over Skills.
-      if (this.getSkillsMount()?.ownsPosition) return
+      // Keep the project expanded without scheduling a stale scroll over the current disclosure.
+      if (this.getDisclosureMount()?.ownsPosition) return
       await this.$nextTick()
       if (version !== this.permalinkVersion) return
       this.permalinkFrame = requestAnimationFrame(() => {

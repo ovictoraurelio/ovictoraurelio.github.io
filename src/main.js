@@ -10,7 +10,7 @@ import { Icon } from '@iconify/vue'
 import en from './locales/en'
 import pt from './locales/pt'
 import { isMobile } from './utils'
-import { captureSkills } from './utils/skills-mount'
+import { captureHomeDisclosures } from './utils/home-disclosures'
 import routes from './router/routes'
 import Home from './views/Home.vue'
 import Contact from './views/Contact.vue'
@@ -144,8 +144,8 @@ const globalState = reactive({
 
 const preserveNavigationFocusOnMount = (app, isClient) => {
   let pending = null
-  let skills = null
-  app.provide('getSkillsMount', () => skills)
+  let disclosures = null
+  app.provide('getDisclosureMount', () => disclosures)
   app.provide('takeNavigationMountFocus', () => {
     const request = pending
     pending = null
@@ -175,13 +175,13 @@ const preserveNavigationFocusOnMount = (app, isClient) => {
           document.hasFocus()
       }
     }
-    skills = captureSkills()
+    disclosures = captureHomeDisclosures()
     try {
       const result = mount(...args)
-      skills?.restore()
+      disclosures?.restore()
       return result
     } finally {
-      skills = null
+      disclosures = null
       pending = null
     }
   }

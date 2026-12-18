@@ -1,7 +1,21 @@
 import { nextTick } from 'vue'
 
-const summary = '.tools-details > summary'
-const followingLink = '.closing-section a[href="/calendar"]'
+const biography = '.about-details > summary'
+const repertoire = '.tools-details > summary'
+const adjacentBio = ['.hero-socials a:last-child', '.current-role h3 a']
+const calendar = '.closing-section a[href="/calendar"]'
+const destinations = [biography, repertoire, ...adjacentBio, calendar]
+
+// A translation can reflow the paragraphs above the one being read.
+const readingParagraph = (summary) => {
+  if (summary.getBoundingClientRect().bottom > 0) return -1
+  const margin = parseFloat(
+    getComputedStyle(summary.closest('#about')).scrollMarginTop
+  )
+  return Array.from(
+    summary.parentElement.querySelectorAll('.long-bio p')
+  ).findIndex((p) => p.getBoundingClientRect().bottom > margin)
+}
 
 const hasKeyboardFocus = (element) => {
   try {
@@ -15,30 +29,40 @@ const hasKeyboardFocus = (element) => {
 
 // ViteSSG replaces the prerendered DOM. Read native state at the last possible
 // moment, including a Tab that already moved beyond the disclosure.
-export function captureSkills() {
-  const details = document.querySelector('.tools-details')
-  if (!details) return
-  const { open } = details
+export function captureHomeDisclosures() {
+  const about = document.querySelector(biography)
+  const tools = document.querySelector(repertoire)
+  if (!about || !tools) return
+  const bioOpen = about.parentElement.open
+  const toolsOpen = tools.parentElement.open
   const active = document.activeElement
-  const selector = active?.matches(summary)
-    ? summary
-    : open && active?.matches(followingLink)
-    ? followingLink
-    : null
-  if (!open && !selector) return
-  const keyboard = selector && hasKeyboardFocus(active)
-  const top = selector && active.getBoundingClientRect().top
+  const selector = destinations.find((candidate) => active?.matches(candidate))
+  const ownsPosition =
+    active === about ||
+    active === tools ||
+    (bioOpen && adjacentBio.includes(selector)) ||
+    (toolsOpen && selector === calendar)
+  if (!bioOpen && !toolsOpen && !ownsPosition) return
+  const keyboard = ownsPosition && hasKeyboardFocus(active)
+  const index = active === about && bioOpen ? readingParagraph(about) : -1
+  const line = (element) =>
+    index < 0
+      ? element
+      : element.parentElement.querySelectorAll('.long-bio p')[index] || element
+  const top = ownsPosition && line(active).getBoundingClientRect().top
   let href = window.location.href
   const acceptSearchNormalization = (before, after) => {
     if (before === href && window.location.href === after) href = after
   }
 
   const restore = () => {
-    const replacement = document.querySelector('.tools-details')
-    if (!replacement || replacement === details) return
-    replacement.open = open
+    const nextAbout = document.querySelector(biography)
+    const nextTools = document.querySelector(repertoire)
+    if (!nextAbout || !nextTools) return
+    nextAbout.parentElement.open = bioOpen
+    nextTools.parentElement.open = toolsOpen
     if (
-      !selector ||
+      !ownsPosition ||
       active.isConnected ||
       document.activeElement !== document.body ||
       !document.hasFocus() ||
@@ -98,9 +122,7 @@ export function captureSkills() {
       if (
         !target.isConnected ||
         !anchor ||
-        (!reading &&
-          !chosenHash &&
-          !anchor.matches(summary + ', ' + followingLink))
+        (!reading && !chosenHash && !anchor.matches(destinations.join(', ')))
       )
         return
       const rect = anchor.getBoundingClientRect()
@@ -143,9 +165,9 @@ export function captureSkills() {
           return
         if (keyboard) target.focus({ preventScroll: true })
         if (document.activeElement === (keyboard ? target : document.body))
-          align(target, top)
+          align(line(target), top)
       })
     )
   }
-  return { ownsPosition: Boolean(selector), restore, acceptSearchNormalization }
+  return { ownsPosition, restore, acceptSearchNormalization }
 }
