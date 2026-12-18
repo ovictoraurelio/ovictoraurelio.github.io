@@ -58,13 +58,17 @@ for (const width of [320, 390, 1440]) {
           await expect(card.locator('time')).toHaveText(project.date)
         await expect(card).toContainText(project.subtitle)
         const link = card.getByRole('link', {
-          name: 'Explorar projeto',
+          name: 'Explorar projeto: ' + project.title,
           exact: true
         })
+        await expect(link).toHaveText('Explorar projeto')
+        await expect(link).toHaveAccessibleName('Explorar projeto: ' + project.title)
         await expect(link).toHaveAttribute('href', project.url)
         await expect(link).toBeFocused()
         await page.keyboard.press('Tab')
         const summary = card.locator('summary')
+        await expect(summary).toHaveText('Detalhes do projeto')
+        await expect(summary).toHaveAccessibleName('Detalhes do projeto: ' + project.title)
         await expect(summary).toBeFocused()
         await page.keyboard.press('Enter')
         await expect(card.locator('details')).toHaveAttribute('open', '')
@@ -165,11 +169,12 @@ for (const width of [320, 390, 1440]) {
         )
         await expect(card).toContainText(project.subtitle)
         await expect(
-          card.getByRole('link', { name: 'Explorar projeto' })
+          card.getByRole('link', { name: 'Explorar projeto: ' + project.title, exact: true })
         ).toHaveAttribute('href', project.url)
         await expect(
-          card.getByRole('link', { name: 'Explorar projeto' })
+          card.getByRole('link', { name: 'Explorar projeto: ' + project.title, exact: true })
         ).toBeVisible()
+        await expect(card.getByRole('link', { name: 'Explorar projeto: ' + project.title, exact: true })).toHaveText('Explorar projeto')
       }
       await expect(page.locator('#projects summary:visible')).toHaveCount(0)
       const navigation = page.locator('header a[href="/#projects"]')

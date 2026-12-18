@@ -32,13 +32,17 @@
             <p>{{ project.subtitle }}</p>
             <a
               class="text-link"
+              :aria-label="$t('ui.projects.open') + ': ' + project.title"
               :href="project.url"
               target="_blank"
               rel="noopener noreferrer"
               >{{ $t('ui.projects.open') }}</a
             >
             <details>
-              <summary>{{ $t('ui.projects.details') }}</summary>
+              <summary
+                :aria-label="$t('ui.projects.details') + ': ' + project.title"
+                >{{ $t('ui.projects.details') }}</summary
+              >
               <!-- Descriptions are authored in the bundled locale files. -->
               <!-- eslint-disable vue/no-v-html -->
               <div class="project-description" v-html="project.content"></div>
@@ -145,6 +149,7 @@
                 <a
                   v-if="project.url"
                   class="text-link"
+                  :aria-label="$t('ui.projects.open') + ': ' + project.title"
                   :href="project.url"
                   target="_blank"
                   rel="noopener noreferrer"
