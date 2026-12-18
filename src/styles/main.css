@@ -1395,6 +1395,10 @@ summary::-webkit-details-marker {
   .hero-copy {
     padding-top: 14px;
   }
+  /* Leave space for the header and focused button even on short screens. */
+  .app-container:has(> .cookie-consent-banner) .hero-copy a {
+    scroll-margin-block: 82px min(220px, 100vh - 136px);
+  }
   .hero .eyebrow {
     font-size: 9px;
     margin-bottom: 22px;
@@ -1413,6 +1417,9 @@ summary::-webkit-details-marker {
   .hero-socials {
     margin-top: 25px;
     gap: 14px;
+  }
+  .hero-socials a {
+    scroll-margin-bottom: 10px;
   }
   .hero-socials > span {
     display: none;
@@ -1522,6 +1529,36 @@ summary::-webkit-details-marker {
     gap: 20px;
   }
 }
+@media (min-width: 601px) and (max-width: 800px) and (max-height: 339px) {
+  /* The header can also cover the link on Shift+Tab after dismissal. */
+  .hero-copy a {
+    scroll-margin-top: 82px;
+  }
+  /* The gap above the notice is too short. Place the links below the
+     portrait, in the free column to the right of the notice. */
+  .app-container:has(> .cookie-consent-banner) .hero {
+    row-gap: 0;
+  }
+  .app-container:has(> .cookie-consent-banner) .hero-copy {
+    display: contents;
+  }
+  .app-container:has(> .cookie-consent-banner) .hero-portrait {
+    grid-area: 1 / 2 / 4;
+  }
+  .app-container:has(> .cookie-consent-banner) :is(.hero-actions, .hero-socials) {
+    grid-column: 2;
+    justify-self: end;
+    /* Notice ends at 430px. Allow a 12px gap and the 24px page gutter. */
+    width: min(100%, 100vw - 466px);
+    flex-wrap: wrap;
+  }
+  .app-container:has(> .cookie-consent-banner) .hero-socials {
+    margin-bottom: 40px;
+  }
+  .app-container:has(> .cookie-consent-banner) .hero-copy a {
+    scroll-margin-bottom: 10px;
+  }
+}
 @media (max-width: 600px) {
   .site-shell {
     width: calc(100% - 40px);
@@ -1549,10 +1586,6 @@ summary::-webkit-details-marker {
   }
   .hero-copy {
     padding-top: 0;
-  }
-  /* Reserve room for the sticky header, cookie notice and focus outline. */
-  .app-container:has(> .cookie-consent-banner) .hero-copy a {
-    scroll-margin-block: 80px 220px;
   }
   .hero .eyebrow {
     font-size: 9px;
