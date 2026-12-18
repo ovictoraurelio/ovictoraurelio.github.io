@@ -1,7 +1,10 @@
 const { test, expect } = require('@playwright/test')
 
 for (const locale of ['pt-BR', 'en-US']) {
-  for (const [width, height] of [[320, 568], [390, 844], [640, 280], [568, 320], [640, 440]]) {
+  for (const [width, height] of [
+    [320, 568], [390, 844], [568, 280], [600, 280], [601, 280],
+    [640, 280], [568, 320], [640, 440], [640, 800]
+  ]) {
     test(`foco livre do aviso na home em ${locale}, ${width}x${height}`, async ({ browser, baseURL }) => {
       const context = await browser.newContext({
         locale, viewport: { width, height }, hasTouch: true, serviceWorkers: 'block'
@@ -28,16 +31,24 @@ for (const locale of ['pt-BR', 'en-US']) {
         await expect(toggle).toBeFocused()
         await page.keyboard.press('Tab')
 
-        const checkFocus = async index => {
+        const focusIsClear = async index => {
           const link = links.nth(index)
           await expect(link).toBeFocused()
           await expect(notice).toBeVisible()
-          const visible = await link.evaluate(el => {
+          return link.evaluate(el => {
             const rect = el.getBoundingClientRect()
             const banner = document.querySelector('.cookie-consent-banner').getBoundingClientRect()
             const style = getComputedStyle(el)
             const ring = parseFloat(style.outlineOffset) + parseFloat(style.outlineWidth)
-            return el.matches(':focus-visible') && style.outlineStyle !== 'none' &&
+            const range = document.createRange()
+            range.selectNodeContents([...el.childNodes].find(node =>
+              node.nodeType === Node.TEXT_NODE && node.textContent.trim()))
+            const lines = [...range.getClientRects()]
+            return lines.length > 0 && lines.every(line =>
+              line.left >= rect.left && line.right <= rect.right &&
+              line.top >= rect.top && line.bottom <= rect.bottom &&
+              el.contains(document.elementFromPoint(line.x + line.width / 2, line.y + line.height / 2))) &&
+              el.matches(':focus-visible') && style.outlineStyle !== 'none' &&
               rect.top - ring >= document.querySelector('header').getBoundingClientRect().bottom &&
               rect.bottom + ring <= innerHeight &&
               (rect.bottom + ring <= banner.top || rect.left - ring >= banner.right) &&
@@ -45,9 +56,13 @@ for (const locale of ['pt-BR', 'en-US']) {
               [[.5, .5], [.1, .1], [.9, .9], [.5, .95], [.5, .05]].every(([x, y]) =>
                 el.contains(document.elementFromPoint(rect.x + rect.width * x, rect.y + rect.height * y)))
           })
-          expect(visible, `link ${index}`).toBe(true)
         }
-        await checkFocus(0)
+        const forward = await focusIsClear(0)
+        await page.keyboard.press('Tab')
+        await expect(links.nth(1)).toBeFocused()
+        await page.keyboard.press('Shift+Tab')
+        const backward = await focusIsClear(0)
+        expect({ forward, backward }).toEqual({ forward: true, backward: true })
         await page.keyboard.press('Shift+Tab')
         await expect(toggle).toBeFocused()
         await page.keyboard.press('Enter')
@@ -62,7 +77,7 @@ for (const locale of ['pt-BR', 'en-US']) {
         await expect(toggle).toHaveAttribute('aria-expanded', 'false')
         for (const [step, index] of [0, 1, 2, 3, 2, 1, 0].entries()) {
           if (step) await page.keyboard.press(step <= 3 ? 'Tab' : 'Shift+Tab')
-          await checkFocus(index)
+          expect(await focusIsClear(index), `link ${index}`).toBe(true)
         }
         await page.keyboard.press('Enter')
         await expect(page).toHaveURL(new URL('/calendar', baseURL).href)
