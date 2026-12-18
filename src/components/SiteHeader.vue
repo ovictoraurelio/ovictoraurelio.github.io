@@ -86,6 +86,31 @@ export default {
     ]
   }),
   watch: {
+    menuOpen: {
+      flush: 'post',
+      handler(open, previous, onCleanup) {
+        if (!open) return
+        const notice = this.$el.parentElement.querySelector('.cookie-consent-banner')
+        if (!notice) return
+        const { navigation, menuToggle } = this.$refs
+        // Keep the box measurable so the whole notice returns as soon as it fits.
+        const update = () => {
+          const overlaps = menuToggle.getClientRects().length &&
+            navigation.getBoundingClientRect().bottom > notice.getBoundingClientRect().top
+          notice.style.visibility = overlaps ? 'hidden' : ''
+        }
+        const observer = new ResizeObserver(update)
+        observer.observe(navigation)
+        observer.observe(notice)
+        window.addEventListener('resize', update)
+        update()
+        onCleanup(() => {
+          observer.disconnect()
+          window.removeEventListener('resize', update)
+          notice.style.visibility = ''
+        })
+      }
+    },
     '$route.fullPath'() {
       this.menuOpen = false
     }
@@ -105,7 +130,7 @@ export default {
       await this.$nextTick()
     }
     if (request.wasLost() && target?.getClientRects().length) {
-      target.focus({ preventScroll: true })
+      target.focus({ preventScroll: !revealMenu })
     } else if (
       revealMenu &&
       !this.$refs.navigation.contains(document.activeElement)
@@ -157,6 +182,13 @@ export default {
   display: none;
 }
 @media (max-width: 800px) {
+  .main-nav.is-open {
+    top: 100%;
+    max-height: calc(100vh - 100%);
+    max-height: calc(100dvh - 100%);
+    overflow-y: auto;
+    scroll-padding-block: 8px;
+  }
   .site-header:not(.is-enhanced) {
     position: static;
   }
