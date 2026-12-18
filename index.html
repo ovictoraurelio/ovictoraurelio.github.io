@@ -29,6 +29,32 @@
   </head>
 
   <body>
+    <!-- A visitor may interact with the static page before Vue loads. -->
+    <script>
+      if (
+        ['/', '/home'].includes(location.pathname) &&
+        location.hash.startsWith('#project-')
+      ) {
+        const entry = document.currentScript
+        const controller = new AbortController()
+        entry.dataset.projectArrival = location.hash
+        const cancel = () => {
+          entry.dataset.cancelled = 'true'
+          controller.abort()
+        }
+        // Native fragment scrolling and scroll restoration are not user input.
+        const events = ['keydown', 'pointerdown', 'click', 'wheel', 'focusin', 'hashchange', 'popstate']
+        for (const type of events) {
+          window.addEventListener(type, cancel, {
+            capture: true, passive: true, signal: controller.signal
+          })
+        }
+        window.addEventListener('load', () => requestAnimationFrame(() => {
+          controller.abort()
+          entry.remove()
+        }), { once: true })
+      }
+    </script>
     <div id="app"></div>
     <script type="module" src="/src/main.js"></script>
   </body>

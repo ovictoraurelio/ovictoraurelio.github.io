@@ -89,7 +89,7 @@
       <div id="project-results" class="project-grid">
         <article
           v-for="(project, index) in visibleProjects"
-          :id="project.projectId"
+          :id="project.projectId === pendingAnchor ? null : project.projectId"
           :key="project.projectId"
           class="project-card">
           <div
@@ -244,6 +244,7 @@ export default {
     restoringSearch: false,
     copyFeedback: {},
     copyVersion: 0,
+    pendingAnchor: null,
     permalinkFrame: null,
     permalinkVersion: 0,
     removePermalinkHook: null,
@@ -301,7 +302,8 @@ export default {
   },
   mounted() {
     this.searchQuery = readProjectSearch(window.location.search)
-    this.openPermalink(this.$route, true)
+    const arrival = document.querySelector('script[data-project-arrival]')
+    this.openPermalink(this.$route, true, arrival)
     this.syncSearchUrl()
     window.addEventListener('popstate', this.restoreSearchHistory)
     this.removeSearchHook = this.$router.beforeEach(() => {
@@ -355,7 +357,7 @@ export default {
       if (url.href !== window.location.href)
         window.history.replaceState(window.history.state, '', url.href)
     },
-    async openPermalink(route, preserveSearch = false) {
+    async openPermalink(route, preserveSearch = false, arrival = null) {
       const version = ++this.permalinkVersion
       cancelAnimationFrame(this.permalinkFrame)
       if (!['/', '/home'].includes(route.path)) return
@@ -374,13 +376,39 @@ export default {
         return
       }
       if (!preserveSearch) this.searchQuery = ''
+      const hash = '#' + project.projectId
+      const initial = arrival?.dataset.projectArrival === hash
+      if (initial && arrival.dataset.cancelled) {
+        // Keep the browser and router from following a superseded fragment
+        // while the static page is replaced. Restore its ID on the next frame.
+        this.pendingAnchor = project.projectId
+        requestAnimationFrame(() => {
+          this.pendingAnchor = null
+        })
+      }
       this.showAll = true
       this.expandedItems.add(project.projectId)
       await this.$nextTick()
       if (version !== this.permalinkVersion) return
       this.permalinkFrame = requestAnimationFrame(() => {
         // Let the router finish its own scroll before positioning the card.
-        document.getElementById(project.projectId)?.scrollIntoView({
+        const card = document.getElementById(project.projectId)
+        if (!card) return
+        if (initial) {
+          if (
+            window.location.hash !== hash ||
+            arrival.dataset.cancelled ||
+            document.activeElement !== document.body
+          )
+            return
+          // Reload can lose the native starting point for Tab. Keep the action
+          // one Tab away without adding a stop or activating the link.
+          if (document.hasFocus()) {
+            card.setAttribute('tabindex', '-1')
+            card.focus({ preventScroll: true, focusVisible: false })
+          }
+        }
+        card.scrollIntoView({
           block: 'start',
           behavior: 'instant'
         })
