@@ -1,5 +1,12 @@
 const { test, expect } = require('@playwright/test')
 
+const tabTo = async (page, control, key) => {
+  for (let step = 0; step < 20 && !await control.evaluate(el => el.matches(':focus')); step++) {
+    await page.keyboard.press(key)
+  }
+  await expect(control).toBeFocused()
+}
+
 const draft = {
   name: 'Teste Sintético',
   phone: '00000000000',
@@ -15,9 +22,12 @@ for (const locale of ['pt-BR', 'en-US']) {
         viewport: touch ? { width: 390, height: 844 } : { width: 1366, height: 900 }
       })
 
-      for (const blocked of [false, true]) {
+      const paths = ['formulário', 'aviso', 'rodapé']
+      for (const { source, blocked } of paths.flatMap(source =>
+        [false, true].map(blocked => ({ source, blocked }))
+      )) {
         const storage = blocked ? 'sem armazenamento' : 'com armazenamento'
-        test(`preserva o idioma escolhido e o rascunho ${storage}`, async ({ page, context, baseURL }) => {
+        test(`${source} preserva o idioma escolhido e o rascunho ${storage}`, async ({ page, context, baseURL }) => {
           if (blocked) {
             await context.addInitScript(() => {
               for (const key of ['localStorage', 'sessionStorage']) {
@@ -56,25 +66,35 @@ for (const locale of ['pt-BR', 'en-US']) {
           const heading = page.locator('.contact-page h1')
           const title = pt ? 'Qual é o próximo desafio?' : 'What’s the next challenge?'
           await expect(heading).toHaveText(title)
-          const link = form.getByRole('link')
-          const policyTitle = pt ? 'Política de Privacidade' : 'Privacy Policy'
-          const warning = pt ? 'abre em nova aba' : 'opens in a new tab'
-          await expect(link).toHaveAccessibleName(`${policyTitle} (${warning})`)
-          await expect(link).toHaveAttribute('target', '_blank')
-          await expect(link).toHaveAttribute('rel', /\bnoopener\b/)
-          await expect(link).toHaveAttribute('rel', /\bnoreferrer\b/)
+          const footer = page.locator('.footer-bottom a').last()
+          const cookieLink = notice.getByRole('link')
+          const link = {
+            formulário: form.getByRole('link'),
+            aviso: cookieLink,
+            rodapé: footer
+          }[source]
+          const dismiss = source === 'rodapé' && touch
+          if (dismiss) await notice.locator('.cookie-close').tap()
+          await expect(footer).toHaveAttribute('href', '/privacy')
           const submit = form.locator('button[type="submit"]')
           for (const [name, value] of Object.entries(draft)) {
             await form.locator('#' + name).fill(value)
           }
-
+          const policyTitle = pt ? 'Política de Privacidade' : 'Privacy Policy'
+          const warning = pt ? 'abre em nova aba' : 'opens in a new tab'
+          const label = source === 'aviso' ? (pt ? 'Saiba mais' : 'Learn more') : policyTitle
+          await expect(link).toHaveAccessibleName(`${label} (${warning})`)
+          await expect(link).toHaveAttribute('target', '_blank')
+          await expect(link).toHaveAttribute('rel', /\bnoopener\b/)
+          await expect(link).toHaveAttribute('rel', /\bnoreferrer\b/)
           if (touch) {
             await link.evaluate(el => el.scrollIntoView({ block: 'center' }))
           } else {
             await page.keyboard.press('Tab')
             await expect(submit).toBeFocused()
             await page.keyboard.press('Tab')
-            await expect(link).toBeFocused()
+            await expect(form.getByRole('link')).toBeFocused()
+            if (source !== 'formulário') await tabTo(page, link, 'Tab')
           }
           const pending = context.waitForEvent('page')
           if (touch) await link.tap()
@@ -94,7 +114,8 @@ for (const locale of ['pt-BR', 'en-US']) {
           if (!touch) await expect(link).toBeFocused()
           await expect(heading).toHaveText(title)
           await expect(page).toHaveURL('/contact')
-          await expect(notice).toBeVisible()
+          await expect(notice).toHaveCount(dismiss ? 0 : 1)
+          if (!dismiss) await expect(notice).toBeVisible()
           expect(await context.cookies()).toEqual([])
           expect(posts).toHaveLength(0)
           for (const [name, value] of Object.entries(draft)) {
@@ -104,6 +125,7 @@ for (const locale of ['pt-BR', 'en-US']) {
             await submit.evaluate(el => el.scrollIntoView({ block: 'center' }))
             await submit.tap()
           } else {
+            if (source !== 'formulário') await tabTo(page, form.getByRole('link'), 'Shift+Tab')
             await page.keyboard.press('Shift+Tab')
             await expect(submit).toBeFocused()
             await page.keyboard.press('Enter')
@@ -111,6 +133,8 @@ for (const locale of ['pt-BR', 'en-US']) {
           await expect(form.locator('.form-status.success')).toBeVisible()
           expect(posts).toHaveLength(1)
           expect(posts[0]).toMatchObject(draft)
+          await expect(footer).toHaveAttribute('href', '/privacy')
+          if (!dismiss) await expect(cookieLink).toHaveAttribute('href', '/privacy')
           for (const name of Object.keys(draft)) {
             await expect(form.locator('#' + name)).toHaveValue('')
           }
@@ -119,3 +143,35 @@ for (const locale of ['pt-BR', 'en-US']) {
     })
   }
 }
+
+test('aviso e rodapé usam a mesma aba sem rascunho e ao sair do contato', async ({ page, context, baseURL }) => {
+  await context.routeWebSocket('**/*', socket => socket.close())
+  await context.route('**/*', route =>
+    new URL(route.request().url()).origin === new URL(baseURL).origin && route.request().method() === 'GET'
+      ? route.continue()
+      : route.abort()
+  )
+  await page.goto('/contact')
+  const notice = page.locator('.cookie-actions a')
+  const footer = page.locator('.footer-bottom a').last()
+  await expect(notice).toBeVisible()
+  await page.locator('#message').fill(draft.message)
+  for (const link of [notice, footer]) await expect(link).toHaveAttribute('target', '_blank')
+  await page.locator('#message').clear()
+  for (const link of [notice, footer]) await expect(link).toHaveAttribute('href', '/privacy')
+  await page.locator('#email').fill(draft.email)
+  await expect(notice).toHaveAttribute('target', '_blank')
+  await page.locator('.site-header .brand').click()
+  await expect(page).toHaveURL('/')
+  for (const link of [notice, footer]) {
+    await expect(link).toHaveAttribute('href', '/privacy')
+    await expect(link).not.toHaveAttribute('target', '_blank')
+    await link.click()
+    await expect(page).toHaveURL('/privacy')
+    await expect(page.locator('.privacy-page h1')).toBeVisible()
+    expect(context.pages()).toHaveLength(1)
+    await page.goBack()
+    await expect(page).toHaveURL('/')
+  }
+  expect(await context.cookies()).toEqual([])
+})

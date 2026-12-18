@@ -145,13 +145,7 @@
             </button>
             <p>
               {{ $t('ui.contact.privacy') }}
-              <a
-                class="inline-block"
-                :href="$i18n.locale === 'en' ? '/privacy?lang=en' : '/privacy?lang=pt'"
-                target="_blank"
-                rel="noopener noreferrer">
-                {{ $t('footer.privacy') }} ({{ $t('ui.contact.opensInNewTab') }})
-              </a>
+              <PrivacyLink new-tab>{{ $t('footer.privacy') }}</PrivacyLink>
             </p>
           </div>
         </fieldset>
@@ -169,6 +163,7 @@
 
 <script>
 import { getDeviceInfo } from '../services/tracking'
+import PrivacyLink from '../components/PrivacyLink.vue'
 import AppIcon from '../components/AppIcon.vue'
 
 const REQUEST_TIMEOUT_MS = 8000
@@ -268,7 +263,8 @@ const postJSON = async (url, body) => {
 
 export default {
   name: 'Contact',
-  components: { AppIcon },
+  components: { AppIcon, PrivacyLink },
+  inject: ['hasContactDraft'],
   data() {
     return {
       formData: {
@@ -284,6 +280,9 @@ export default {
     }
   },
   computed: {
+    hasInput() {
+      return Object.values(this.formData).some(Boolean)
+    },
     validationField() {
       return (
         Object.keys(FIELD_LIMITS).find((field) =>
@@ -291,6 +290,14 @@ export default {
         ) || null
       )
     }
+  },
+  watch: {
+    hasInput(value) {
+      this.hasContactDraft = value
+    }
+  },
+  beforeUnmount() {
+    this.hasContactDraft = false
   },
   methods: {
     recordNativeInvalid(event) {
