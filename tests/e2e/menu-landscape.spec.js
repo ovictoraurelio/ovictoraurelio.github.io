@@ -41,21 +41,24 @@ const checkFocus = async (link) => {
   })).toBe(true)
 }
 
+test.beforeEach(async ({ page, baseURL }) => {
+  await page.routeWebSocket('**/*', socket => socket.close())
+  await page.route('**/*', route => {
+    const request = route.request()
+    return request.method() === 'GET' && new URL(request.url()).origin === new URL(baseURL).origin
+      ? route.continue() : route.abort()
+  })
+  await page.goto('/')
+  await expect(page.locator('.cookie-close')).toBeVisible()
+})
+
 for (const [width, height] of [[568, 320], [640, 280]]) {
   for (const locale of ['pt-BR', 'en-US']) {
     for (const dismiss of [false, true]) {
       test.describe(`menu ${width}×${height} ${locale} ${dismiss ? 'sem aviso' : 'com aviso'}`, () => {
         test.use({ viewport: { width, height }, locale, hasTouch: true, serviceWorkers: 'block' })
 
-        test.beforeEach(async ({ page, baseURL }) => {
-          await page.routeWebSocket('**/*', socket => socket.close())
-          await page.route('**/*', route => {
-            const request = route.request()
-            return request.method() === 'GET' && new URL(request.url()).origin === new URL(baseURL).origin
-              ? route.continue() : route.abort()
-          })
-          await page.goto('/')
-          await expect(page.locator('.cookie-close')).toBeVisible()
+        test.beforeEach(async ({ page }) => {
           if (dismiss) await page.locator('.cookie-close').tap()
           await expect(page.locator('.mobile-contact')).toHaveText(locale === 'pt-BR' ? 'Vamos conversar' : 'Let’s talk')
         })
@@ -107,4 +110,74 @@ for (const [width, height] of [[568, 320], [640, 280]]) {
       })
     }
   }
+}
+
+for (const locale of ['pt-BR', 'en-US']) {
+  test.describe(`aviso e menu em ${locale}`, () => {
+    test.use({ viewport: { width: 640, height: 440 }, locale, hasTouch: true, serviceWorkers: 'block' })
+
+    test('preserva o aviso inteiro ao girar e fechar o menu', async ({ page }) => {
+      const notice = page.locator('.cookie-consent-banner')
+      const toggle = page.locator('.menu-toggle')
+      const original = await notice.elementHandle()
+      await toggle.tap()
+      for (const [width, height, overlaps] of [
+        [640, 440, true], [390, 844, false], [568, 320, true],
+        [640, 280, true], [640, 560, false], [640, 440, true]
+      ]) {
+        await page.setViewportSize({ width, height })
+        await expect(toggle).toHaveAttribute('aria-expanded', 'true')
+        await expect(notice).toBeVisible({ visible: !overlaps })
+        await expect(page.getByRole('complementary', { name: /cookies?/i })).toHaveCount(overlaps ? 0 : 1)
+        for (const child of ['h2', 'p', '.cookie-close', '.cookie-actions button', '.cookie-actions a']) {
+          expect(await notice.locator(child).evaluate(element => {
+            const rect = element.getBoundingClientRect()
+            return element.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2))
+          })).toBe(!overlaps)
+        }
+      }
+      await toggle.tap()
+      await expect(notice).toBeVisible()
+      expect(await original.evaluate(element => element.isConnected)).toBe(true)
+      expect(await page.evaluate(() => sessionStorage.getItem('cookieNoticeDismissed'))).toBeNull()
+      expect(await page.context().cookies()).toEqual([])
+    })
+
+    test('sai nos dois sentidos e devolve acesso ao aviso', async ({ page }) => {
+      const toggle = page.locator('.menu-toggle')
+      const press = key => page.keyboard.press(key)
+      const check = async (selector, expanded) => {
+        await expect(toggle).toHaveAttribute('aria-expanded', String(expanded))
+        const target = page.locator(selector).first()
+        await expect(target).toBeFocused()
+        await expect.poll(() => target.evaluate(element => {
+          const rect = element.getBoundingClientRect()
+          return element.matches(':focus-visible') && getComputedStyle(element).outlineStyle !== 'none' &&
+            element.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2))
+        })).toBe(true)
+      }
+      for (let i = 0; i < 8 && !(await page.locator('.menu-toggle:focus').count()); i++) await press('Tab')
+      await check('.menu-toggle', false)
+      await press('Enter')
+      await check('.main-nav a', true)
+      await press('Shift+Tab')
+      await check('.brand', true)
+      await press('Shift+Tab')
+      await check('.skip-link', false)
+      for (let i = 0; i < 4; i++) await press('Tab')
+      await check('.menu-toggle', false)
+      await press('Enter')
+      await press('Escape')
+      await check('.menu-toggle', false)
+      await press('Enter')
+      for (let i = 0; i < 7; i++) await press('Tab')
+      await check('.menu-toggle', true)
+      await press('Tab')
+      await check('.hero-actions a', false)
+      for (let i = 0; i < 100 && !(await page.locator('.cookie-close:focus').count()); i++) await press('Tab')
+      await check('.cookie-close', false)
+      expect(await page.evaluate(() => sessionStorage.getItem('cookieNoticeDismissed'))).toBeNull()
+      expect(await page.context().cookies()).toEqual([])
+    })
+  })
 }

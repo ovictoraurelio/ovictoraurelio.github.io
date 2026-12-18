@@ -1,7 +1,7 @@
 <template>
   <header
     class="site-header"
-    :class="{ 'is-enhanced': enhanced, 'menu-open': menuOpen }"
+    :class="{ 'is-enhanced': enhanced }"
     @keydown.esc="closeMenu"
     @focusout="closeMenuOnExit">
     <div class="site-shell header-inner">
@@ -86,6 +86,31 @@ export default {
     ]
   }),
   watch: {
+    menuOpen: {
+      flush: 'post',
+      handler(open, previous, onCleanup) {
+        if (!open) return
+        const notice = this.$el.parentElement.querySelector('.cookie-consent-banner')
+        if (!notice) return
+        const { navigation, menuToggle } = this.$refs
+        // Keep the box measurable so the whole notice returns as soon as it fits.
+        const update = () => {
+          const overlaps = menuToggle.getClientRects().length &&
+            navigation.getBoundingClientRect().bottom > notice.getBoundingClientRect().top
+          notice.style.visibility = overlaps ? 'hidden' : ''
+        }
+        const observer = new ResizeObserver(update)
+        observer.observe(navigation)
+        observer.observe(notice)
+        window.addEventListener('resize', update)
+        update()
+        onCleanup(() => {
+          observer.disconnect()
+          window.removeEventListener('resize', update)
+          notice.style.visibility = ''
+        })
+      }
+    },
     '$route.fullPath'() {
       this.menuOpen = false
     }
@@ -157,9 +182,6 @@ export default {
   display: none;
 }
 @media (max-width: 800px) {
-  .site-header.menu-open {
-    z-index: 41;
-  }
   .main-nav.is-open {
     top: 100%;
     max-height: calc(100vh - 100%);
