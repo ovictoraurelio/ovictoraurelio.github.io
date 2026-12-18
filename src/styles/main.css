@@ -641,6 +641,9 @@ summary::-webkit-details-marker {
   font-size: 10px;
   letter-spacing: 0.12em;
 }
+.timeline :is(a, button) {
+  scroll-margin-block: 96px 12px;
+}
 .timeline-row {
   position: relative;
   padding: 0 0 30px 27px;
@@ -1330,6 +1333,9 @@ summary::-webkit-details-marker {
   .history-section {
     gap: 60px;
   }
+  .app-container:has(> .cookie-consent-banner) .timeline :is(a, button) {
+    scroll-margin-block-end: min(220px, 100vh - 136px);
+  }
   .contact-layout {
     gap: 50px;
   }
@@ -1396,10 +1402,7 @@ summary::-webkit-details-marker {
     padding-top: 14px;
   }
   .timeline :is(a, button) {
-    scroll-margin-block: 82px 12px;
-  }
-  .app-container:has(> .cookie-consent-banner) .timeline :is(a, button) {
-    scroll-margin-block-end: min(220px, 100vh - 136px);
+    scroll-margin-block-start: 82px;
   }
   /* Leave space for the header and focused button even on short screens. */
   .app-container:has(> .cookie-consent-banner) .hero-copy a {
