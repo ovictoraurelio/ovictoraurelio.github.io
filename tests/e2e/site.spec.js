@@ -638,6 +638,19 @@ test.describe('victoraurelio.com', () => {
     for (const field of ['name', 'phone', 'email', 'message']) {
       await expect(page.locator(`#${field}`)).toHaveValue('')
     }
+
+    const status = page.locator('.contact-form').getByRole('status')
+    const message = page.locator('#message')
+    await message.focus()
+    await page.keyboard.press('Tab')
+    await page.keyboard.press('Shift+Tab')
+    await expect(message).toBeFocused()
+    await expect(status).toBeVisible()
+    await page.keyboard.type('Novo rascunho')
+    await expect(status).toHaveCount(0)
+    await expect(message).toHaveValue('Novo rascunho')
+    await expect(message).toBeFocused()
+    expect(requestCount).toBe(1)
   })
 
   test.describe('contato com navegador não reconhecido', () => {
