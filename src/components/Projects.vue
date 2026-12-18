@@ -236,6 +236,7 @@ const normalizeSearch = (text) =>
 
 export default {
   components: { AppIcon },
+  inject: ['skillsOwnMount'],
   data: () => ({
     expandedItems: new Set(),
     showAll: false,
@@ -376,6 +377,8 @@ export default {
       if (!preserveSearch) this.searchQuery = ''
       this.showAll = true
       this.expandedItems.add(project.projectId)
+      // Keep the project expanded without scheduling a stale scroll over Skills.
+      if (this.skillsOwnMount()) return
       await this.$nextTick()
       if (version !== this.permalinkVersion) return
       this.permalinkFrame = requestAnimationFrame(() => {

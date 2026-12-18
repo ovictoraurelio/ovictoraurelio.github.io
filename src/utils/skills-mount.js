@@ -1,0 +1,132 @@
+import { nextTick } from 'vue'
+
+const summary = '.tools-details > summary'
+const followingLink = '.closing-section a[href="/calendar"]'
+
+// ViteSSG replaces the static DOM. Read native state at the last possible
+// moment, including a Tab that already moved beyond the disclosure.
+export function captureSkills() {
+  const details = document.querySelector('.tools-details')
+  if (!details) return
+  const { open } = details
+  const active = document.activeElement
+  const selector = active?.matches(summary)
+    ? summary
+    : open && active?.matches(followingLink)
+    ? followingLink
+    : null
+  if (!open && !selector) return
+  const keyboard = selector && active.matches(':focus-visible')
+  const top = selector && active.getBoundingClientRect().top
+  const href = window.location.href
+
+  const restore = () => {
+    const replacement = document.querySelector('.tools-details')
+    if (!replacement || replacement === details) return
+    replacement.open = open
+    if (
+      !selector ||
+      active.isConnected ||
+      document.activeElement !== document.body ||
+      !document.hasFocus() ||
+      window.location.href !== href
+    )
+      return
+    const target = document.querySelector(selector)
+    if (!target) return
+
+    // Header height, language and project expansion can all change the
+    // document offset. Keep the reading line, including a scroll past it.
+    const controller = new AbortController()
+    const { signal } = controller
+    const dispose = () => controller.abort()
+    let version = 0
+    const interrupt = () => {
+      version++
+    }
+    for (const event of [
+      'keydown',
+      'pointerdown',
+      'click',
+      'wheel',
+      'touchmove',
+      'focusin',
+      'blur',
+      'hashchange',
+      'popstate'
+    ]) {
+      window.addEventListener(event, interrupt, {
+        capture: true,
+        passive: true,
+        signal
+      })
+    }
+    window.addEventListener('pagehide', dispose, { once: true, signal })
+
+    const align = (element, line) =>
+      window.scrollBy({
+        top: element.getBoundingClientRect().top - line,
+        behavior: 'instant'
+      })
+
+    // A traversal can reset scroll just after pageshow. Protect only the
+    // current visible destination, never an earlier focus or scroll position.
+    const guardTraversal = () => {
+      const owner = document.activeElement
+      const reading = !version && !keyboard && owner === document.body
+      const anchor = reading ? target : owner
+      const chosenHash = anchor?.id && '#' + anchor.id === window.location.hash
+      if (
+        !target.isConnected ||
+        !anchor ||
+        (!reading &&
+          !chosenHash &&
+          !anchor.matches(summary + ', ' + followingLink))
+      )
+        return
+      const rect = anchor.getBoundingClientRect()
+      if (rect.bottom <= 0 || rect.top >= window.innerHeight || !window.scrollY)
+        return
+      const choice = version
+      requestAnimationFrame(() => {
+        if (
+          !signal.aborted &&
+          target.isConnected &&
+          choice === version &&
+          !window.scrollY &&
+          document.hasFocus() &&
+          document.activeElement === owner &&
+          anchor.isConnected
+        ) {
+          align(anchor, rect.top)
+        }
+      })
+    }
+    window.addEventListener(
+      'pageshow',
+      () => {
+        guardTraversal()
+        requestAnimationFrame(dispose)
+      },
+      { once: true, signal }
+    )
+
+    nextTick(() =>
+      requestAnimationFrame(() => {
+        if (
+          signal.aborted ||
+          version ||
+          !target.isConnected ||
+          !document.hasFocus() ||
+          window.location.href !== href ||
+          document.activeElement !== document.body
+        )
+          return
+        if (keyboard) target.focus({ preventScroll: true })
+        if (document.activeElement === (keyboard ? target : document.body))
+          align(target, top)
+      })
+    )
+  }
+  return { ownsPosition: Boolean(selector), restore }
+}

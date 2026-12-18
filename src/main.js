@@ -10,6 +10,7 @@ import { Icon } from '@iconify/vue'
 import en from './locales/en'
 import pt from './locales/pt'
 import { isMobile } from './utils'
+import { captureSkills } from './utils/skills-mount'
 import routes from './router/routes'
 import Home from './views/Home.vue'
 import Contact from './views/Contact.vue'
@@ -143,6 +144,8 @@ const globalState = reactive({
 
 const preserveNavigationFocusOnMount = (app, isClient) => {
   let pending = null
+  let skills = null
+  app.provide('skillsOwnMount', () => Boolean(skills?.ownsPosition))
   app.provide('takeNavigationMountFocus', () => {
     const request = pending
     pending = null
@@ -172,9 +175,13 @@ const preserveNavigationFocusOnMount = (app, isClient) => {
           document.hasFocus()
       }
     }
+    skills = captureSkills()
     try {
-      return mount(...args)
+      const result = mount(...args)
+      skills?.restore()
+      return result
     } finally {
+      skills = null
       pending = null
     }
   }
