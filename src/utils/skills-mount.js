@@ -3,7 +3,7 @@ import { nextTick } from 'vue'
 const summary = '.tools-details > summary'
 const followingLink = '.closing-section a[href="/calendar"]'
 
-// ViteSSG replaces the static DOM. Read native state at the last possible
+// ViteSSG replaces the prerendered DOM. Read native state at the last possible
 // moment, including a Tab that already moved beyond the disclosure.
 export function captureSkills() {
   const details = document.querySelector('.tools-details')
@@ -70,7 +70,7 @@ export function captureSkills() {
       })
 
     // A traversal can reset scroll just after pageshow. Protect only the
-    // current visible destination, never an earlier focus or scroll position.
+    // current destination in view, never an earlier focus or scroll position.
     const guardTraversal = () => {
       const owner = document.activeElement
       const reading = !version && !keyboard && owner === document.body
