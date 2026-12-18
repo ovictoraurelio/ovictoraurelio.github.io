@@ -6,8 +6,20 @@ const frame = (page) => page.evaluate(() => new Promise((resolve) =>
   requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
 ))
 
-for (const mode of ['closed', 'open', 'close', 'touch', 'read', 'back', 'other', 'hash', 'wheel', 'lateTab']) {
+const searches = {
+  empty: ['/?projectSearch=', '/', ''],
+  repeated: ['/?projectSearch=CEP&projectSearch=outro#project-cep', '/?projectSearch=CEP#project-cep', 'CEP'],
+  spaces: ['/home?x=a%20b&projectSearch=Energia%20Consumida&x=2', '/home?x=a+b&projectSearch=Energia+Consumida&x=2', 'Energia Consumida'],
+  incompatible: ['/?x=1&projectSearch=MATLAB&projectSearch=CEP&x=2#project-cep', '/?x=1&projectSearch=MATLAB&x=2#project-cep', 'MATLAB'],
+  canonical: ['/?projectSearch=CEP#project-cep', '/?projectSearch=CEP#project-cep', 'CEP']
+}
+const modifiers = ['Shift', 'Control', 'Alt', 'Meta']
+
+for (const mode of ['closed', 'open', 'close', 'touch', 'read', 'back', 'other', 'hash', 'wheel', 'lateTab',
+  ...Object.keys(searches), ...modifiers, 'changedUrl', 'unsupported']) {
   test(`continua a leitura do repertório após a montagem: ${mode}`, async ({ browser }) => {
+    const search = searches[mode]
+    const freeze = modifiers.includes(mode) || mode === 'changedUrl' || mode === 'wheel'
     const desktop = mode === 'open' || mode === 'close'
     const context = await browser.newContext({
       viewport: desktop ? { width: 1440, height: 900 } : { width: 390, height: 844 },
@@ -39,7 +51,8 @@ for (const mode of ['closed', 'open', 'close', 'touch', 'read', 'back', 'other',
       const page = await context.newPage()
       const summary = page.locator(selector)
       const top = () => summary.evaluate((el) => el.getBoundingClientRect().top)
-      await page.goto(origin + (traversal ? '/#project-cep' : '/'), { waitUntil: 'commit' })
+      const path = search?.[0] || (traversal ? '/#project-cep' : '/')
+      await page.goto(origin + path, { waitUntil: 'commit' })
       await requested
       await expect(summary).toHaveCSS('display', 'flex')
       await expect(page.locator('html')).toHaveAttribute('lang', 'pt-BR')
@@ -76,8 +89,18 @@ for (const mode of ['closed', 'open', 'close', 'touch', 'read', 'back', 'other',
       }
       await frame(page)
       const before = await top()
-      const url = page.url()
-      if (mode === 'wheel') {
+      const url = search ? origin + search[1] : page.url()
+      const length = await page.evaluate(() => history.length)
+      if (mode === 'unsupported') {
+        await page.evaluate(() => {
+          const matches = Element.prototype.matches
+          Element.prototype.matches = function (selector) {
+            if (selector === ':focus-visible') throw new DOMException('Unsupported', 'SyntaxError')
+            return matches.call(this, selector)
+          }
+        })
+      }
+      if (freeze) {
         await page.evaluate(() => {
           const raf = window.requestAnimationFrame
           const frames = []
@@ -96,6 +119,19 @@ for (const mode of ['closed', 'open', 'close', 'touch', 'read', 'back', 'other',
         })
       }
       release()
+      if (modifiers.includes(mode) || mode === 'changedUrl') {
+        await page.waitForLoadState()
+        if (mode === 'changedUrl') {
+          await page.evaluate(() => history.replaceState(history.state, '', '/?x=2'))
+          await page.evaluate(() => window.resumeFrames())
+          await frame(page)
+          expect(page.url()).toBe(origin + '/?x=2')
+          await expect(summary).not.toBeFocused()
+          return
+        }
+        await page.keyboard.press(mode)
+        await page.evaluate(() => window.resumeFrames())
+      }
       if (mode === 'wheel') {
         await page.waitForLoadState()
         const y = await page.evaluate(() => scrollY)
@@ -119,6 +155,11 @@ for (const mode of ['closed', 'open', 'close', 'touch', 'read', 'back', 'other',
       await expect(page.locator('header')).toHaveClass(/is-enhanced/)
       await frame(page)
       expect(page.url()).toBe(url)
+      if (search) {
+        const state = await page.evaluate(() => ({ length: history.length, current: history.state.current }))
+        expect(state).toEqual({ length, current: path })
+        await expect(page.locator('#project-search')).toHaveValue(search[2])
+      }
       await expect(page.locator('html')).toHaveAttribute('lang', desktop ? 'en' : 'pt-BR')
       expect(await details.evaluate((el) => el.open)).toBe(open)
       if (mode === 'hash') {
@@ -133,7 +174,7 @@ for (const mode of ['closed', 'open', 'close', 'touch', 'read', 'back', 'other',
         return
       }
       expect(Math.abs(await top() - before)).toBeLessThan(2)
-      if (mode === 'touch') {
+      if (mode === 'touch' || mode === 'unsupported') {
         await expect(summary).not.toBeFocused()
         return
       }
