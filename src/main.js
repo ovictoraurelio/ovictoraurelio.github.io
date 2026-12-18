@@ -49,6 +49,14 @@ const getBrowserLocale = () => {
     return DEFAULT_LOCALE
   }
 
+  // The contact form opens a separate tab, even when storage is unavailable.
+  if (window.location.pathname === '/privacy') {
+    const languages = new URLSearchParams(window.location.search).getAll('lang')
+    if (languages.length === 1 && SUPPORTED_LOCALES.has(languages[0])) {
+      return languages[0]
+    }
+  }
+
   try {
     const preferredLocale = localStorage.getItem('preferredLocale')
     if (SUPPORTED_LOCALES.has(preferredLocale)) return preferredLocale

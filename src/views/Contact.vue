@@ -147,7 +147,7 @@
               {{ $t('ui.contact.privacy') }}
               <a
                 class="inline-block"
-                href="/privacy"
+                :href="$i18n.locale === 'en' ? '/privacy?lang=en' : '/privacy?lang=pt'"
                 target="_blank"
                 rel="noopener noreferrer">
                 {{ $t('footer.privacy') }} ({{ $t('ui.contact.opensInNewTab') }})
