@@ -76,3 +76,39 @@ for (const [width, height] of [[320, 568], [568, 320], [800, 800], [801, 800], [
     }
   }
 }
+
+test.describe('teclado após abrir a trajetória por ponteiro', () => {
+  test.use({ hasTouch: true })
+
+  for (const [action, width, height] of [['tap', 390, 844], ['click', 1280, 900]]) {
+    for (const key of ['Tab', 'Shift+Tab', 'Space']) {
+      test(`${action} seguido de ${key}`, async ({ page, context, baseURL }) => {
+        const origin = new URL(baseURL).origin
+        await context.routeWebSocket('**/*', socket => socket.close())
+        await context.route('**/*', route => {
+          const request = route.request()
+          return request.method() === 'GET' && new URL(request.url()).origin === origin
+            ? route.continue() : route.abort()
+        })
+        await page.setViewportSize({ width, height })
+        await page.goto('/')
+        await expect(page.locator('.cookie-consent-banner')).toBeVisible()
+        const button = page.locator('.timeline button')
+        for (let i = 0; i < 30 && !await page.locator('.timeline button:focus').count(); i++) {
+          await page.keyboard.press('Tab')
+        }
+        await visibleFocus(button)
+        const box = await button.boundingBox()
+        const pointer = action === 'tap' ? page.touchscreen : page.mouse
+        await pointer[action](box.x + box.width / 2, box.y + box.height / 2)
+        const first = page.locator('.timeline-row').nth(3)
+        await expect(button).toHaveAttribute('aria-expanded', 'true')
+        expect(await first.locator(':focus-visible').count()).toBe(0)
+        await page.keyboard.press(key)
+        await expect(button).toHaveAttribute('aria-expanded', 'true')
+        if (key === 'Tab') await visibleFocus(first.locator('a'))
+        if (key === 'Shift+Tab') await visibleFocus(page.locator('.timeline a').nth(2))
+      })
+    }
+  }
+})
