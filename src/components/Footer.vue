@@ -43,8 +43,14 @@ export default {
   }),
   methods: {
     keepCalendarLinkVisible({ target }) {
-      const main = document.querySelector('#main-content:has(.calendar-panel)')
-      if (!main || !target.matches('a:focus-visible')) return
+      const main = document.getElementById('main-content')
+      if (!main?.querySelector('.calendar-panel')) return
+      try {
+        if (!target.matches('a:focus-visible')) return
+      } catch (error) {
+        if (error.name === 'SyntaxError') return
+        throw error
+      }
 
       // Anchor the viewport to the footer while the embed changes height.
       // Restore normal anchoring as soon as the reader scrolls away.
@@ -56,23 +62,12 @@ export default {
       main.style.overflowAnchor = 'none'
       const options = { signal: controller.signal, passive: true }
       target.addEventListener('blur', stop, options)
-      window.addEventListener('wheel', stop, options)
-      window.addEventListener('pointerdown', stop, options)
+      // Native anchoring can change scrollY without moving the focused link.
+      const top = target.getBoundingClientRect().top
       window.addEventListener(
-        'keydown',
-        ({ key }) => {
-          if (
-            [
-              'ArrowUp',
-              'ArrowDown',
-              'PageUp',
-              'PageDown',
-              'Home',
-              'End',
-              ' '
-            ].includes(key)
-          )
-            stop()
+        'scroll',
+        () => {
+          if (Math.abs(target.getBoundingClientRect().top - top) > 1) stop()
         },
         options
       )

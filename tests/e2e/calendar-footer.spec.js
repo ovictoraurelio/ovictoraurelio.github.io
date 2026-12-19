@@ -20,6 +20,10 @@ async function checkLink(link) {
     return (
       a.matches(':focus-visible') &&
       style.outlineStyle !== 'none' &&
+      parseFloat(style.outlineWidth) >= 2 &&
+      parseFloat(style.outlineOffset) >= 5 &&
+      rect.left - ring >= 0 &&
+      rect.right + ring <= innerWidth &&
       rect.top - ring >= header.bottom &&
       rect.bottom + ring <= innerHeight &&
       (rect.left - ring >= notice.right || rect.bottom + ring <= notice.top) &&
@@ -42,7 +46,12 @@ for (const [width, height, locale] of [
   test.describe(`Rodapé da agenda em ${width}px`, () => {
     test.use({ locale, viewport: { width, height }, serviceWorkers: 'block' })
 
-    for (const mode of ['sem seleção', 'expansão', 'leitura']) {
+    for (const mode of [
+      'sem seleção',
+      'expansão',
+      'perfil em foco',
+      'leitura'
+    ]) {
       test(`Marca e perfis com aviso aberto e ${mode}`, async ({
         page,
         context,
@@ -83,9 +92,27 @@ for (const [width, height, locale] of [
         await checkLink(brand)
         if (mode !== 'sem seleção') {
           const reading = mode === 'leitura'
-          if (reading) {
+          const profile = mode === 'perfil em foco'
+          if (reading || profile) {
             await tab()
             await checkLink(links.first())
+          }
+          if (profile && width === 1440) {
+            // At the bottom, a wheel event can fire without moving the page.
+            const limit = await page.evaluate(() => scrollY)
+            await page.mouse.move(100, 180)
+            await page.mouse.wheel(0, 430)
+            await page.evaluate(
+              () =>
+                new Promise((resolve) =>
+                  requestAnimationFrame(() =>
+                    requestAnimationFrame(() => resolve())
+                  )
+                )
+            )
+            expect(await page.evaluate(() => scrollY)).toBe(limit)
+          }
+          if (reading) {
             await page.mouse.move(100, 180)
             const start = await page.evaluate(() => scrollY)
             await page.mouse.wheel(0, -430)
@@ -106,7 +133,7 @@ for (const [width, height, locale] of [
             'aria-busy',
             'false'
           )
-          if (!reading) await checkLink(brand)
+          if (!reading) await checkLink(profile ? links.first() : brand)
           await page.evaluate(() => {
             window.grow()
             return new Promise((resolve) =>
@@ -121,6 +148,10 @@ for (const [width, height, locale] of [
             await tab()
             await checkLink(links.nth(1))
             return
+          }
+          if (profile) {
+            await checkLink(links.first())
+            await page.keyboard.press('Shift+Tab')
           }
           await checkLink(brand)
         }
