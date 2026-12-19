@@ -123,3 +123,47 @@ for (const [width, path] of [[320, '/mensagem'], [390, '/contato'], [1366, '/con
     })
   }
 }
+
+test('mantém o foco na agenda quando o envio termina', async ({ page, context, baseURL }) => {
+  let release
+  const response = new Promise(resolve => { release = resolve })
+  const posts = []
+  await context.routeWebSocket('**/*', socket => socket.close())
+  await context.route('**/*', async route => {
+    const request = route.request()
+    const url = new URL(request.url())
+    if (request.method() === 'POST' && url.pathname === '/webhooks/contact-message') {
+      posts.push(request.postDataJSON())
+      await response
+      return route.fulfill({ json: { ok: true } })
+    }
+    return url.origin === new URL(baseURL).origin && request.method() === 'GET'
+      ? route.continue() : route.abort()
+  })
+
+  await page.goto('/contact')
+  await expect(page.locator('.cookie-consent-banner')).toBeVisible()
+  for (const [key, value] of Object.entries(draft)) {
+    await page.locator('#' + key).fill(value)
+  }
+  const link = page.locator('.meeting-note a')
+  await page.locator('.contact-form button').press('Enter')
+  try {
+    await expect(page.locator('#message')).toBeDisabled()
+    await page.locator('.contact-direct').focus()
+    await page.keyboard.press('Tab')
+    await expect(link).toBeFocused()
+    await expect(link).toHaveAttribute('target', '_blank')
+  } finally {
+    release()
+  }
+  await expect(page.locator('.form-status.success')).toBeVisible()
+  await expect(link).toHaveAttribute('href', '/calendar')
+  await expect(link).not.toHaveAttribute('target', '_blank')
+  await expect(link).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(page.locator('#name')).toBeFocused()
+  expect(posts).toEqual([expect.objectContaining(draft)])
+  await expect(page).toHaveURL('/contact')
+  expect(context.pages()).toHaveLength(1)
+})

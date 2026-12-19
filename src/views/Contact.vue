@@ -17,20 +17,15 @@
         <div class="meeting-note">
           <h2>{{ $t('ui.contact.meeting') }}</h2>
           <p>{{ $t('ui.contact.meetingDescription') }}</p>
-          <a
-            v-if="hasDraft"
+          <RouterLink
             class="button button-outline"
-            :href="
-              $i18n.locale === 'en' ? '/calendar?lang=en' : '/calendar?lang=pt'
-            "
-            target="_blank"
-            rel="noopener noreferrer"
-            >{{ $t('scheduleMeeting') }} ({{
-              $t('ui.contact.calendarNewTab')
-            }})<AppIcon name="external"
-          /></a>
-          <RouterLink v-else class="button button-outline" to="/calendar"
-            >{{ $t('scheduleMeeting') }}<AppIcon name="external"
+            :to="calendarTarget"
+            :target="hasDraft ? '_blank' : null"
+            :rel="hasDraft ? 'noopener noreferrer' : null"
+            >{{ $t('scheduleMeeting')
+            }}<template v-if="hasDraft">
+              ({{ $t('ui.contact.calendarNewTab') }})</template
+            ><AppIcon name="external"
           /></RouterLink>
         </div>
       </aside>
@@ -296,6 +291,12 @@ export default {
           this.validationErrorKey?.startsWith(field)
         ) || null
       )
+    },
+    calendarTarget() {
+      if (!this.hasDraft) return '/calendar'
+      return this.$i18n.locale === 'en'
+        ? '/calendar?lang=en'
+        : '/calendar?lang=pt'
     },
     hasDraft() {
       return Object.values(this.formData).some(Boolean)
