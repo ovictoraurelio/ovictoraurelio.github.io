@@ -168,6 +168,7 @@ export default {
     description:
       'Conte um pouco sobre sua ideia, projeto ou oportunidade. Vou gostar de conhecer.',
     direct: 'Prefere um contato direto?',
+    calendarNewTab: 'abre em nova aba',
     meeting: 'Uma conversa com horário marcado',
     meetingDescription: 'Escolha um horário na minha agenda.',
     privacy: 'Seus dados serão usados para responder à sua mensagem.',
