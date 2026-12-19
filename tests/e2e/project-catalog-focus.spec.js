@@ -135,3 +135,99 @@ for (const locale of ['pt-BR', 'en-US']) {
     })
   }
 }
+
+for (const locale of ['pt-BR', 'en-US']) {
+  for (const shared of [false, true]) {
+    test.describe(`edição em paisagem, ${locale}, ${shared ? 'link' : 'trajetória'}`, () => {
+      test.use({ locale, viewport: { width: 568, height: 320 }, hasTouch: true, serviceWorkers: 'block' })
+
+      test('mantém rótulo, área de edição e ações ao alcance', async ({ page, context, baseURL }) => {
+        await context.routeWebSocket('**/*', socket => socket.close())
+        await context.route('**/*', route => {
+          const request = route.request()
+          return new URL(request.url()).origin === new URL(baseURL).origin && request.method() === 'GET'
+            ? route.continue() : route.abort()
+        })
+        await context.addInitScript(() => {
+          window.searchWrites = []
+          window.recordSearchCopy = async text => { window.searchWrites.push(text) }
+          Object.defineProperty(navigator, 'clipboard', {
+            value: Object.freeze({ writeText: window.recordSearchCopy })
+          })
+        })
+        await page.goto(shared ? '/?projectSearch=Nutri%C3%A7%C3%A3o+Total#projects' : '/')
+        await expect(page.locator('.cookie-consent-banner')).toBeVisible()
+        const key = value => page.keyboard.press(value)
+        const pt = locale === 'pt-BR'
+        const field = page.getByRole('searchbox', { name: pt ? 'Buscar projetos' : 'Search projects' })
+        const buttons = page.locator('.project-search-controls button')
+        const editor = async () => {
+          await checkFocus(field)
+          const { readable, width } = await field.evaluate(input => {
+            const label = input.labels[0]
+            const text = document.createRange()
+            text.selectNodeContents(label)
+            const r = text.getBoundingClientRect()
+            const css = getComputedStyle(input)
+            return {
+              readable: r.top >= document.querySelector('header').getBoundingClientRect().bottom &&
+                r.bottom <= document.querySelector('.cookie-consent-banner').getBoundingClientRect().top &&
+                label.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)),
+              width: input.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight)
+            }
+          })
+          expect.soft(readable, 'rótulo visível').toBe(true)
+          expect.soft(width).toBeGreaterThanOrEqual(await field.inputValue() ? (pt ? 362 : 212) : 498)
+        }
+        if (!shared) {
+          for (let i = 0; i < 40 && !await page.locator('.timeline button:focus').count(); i++)
+            await key('Tab')
+          await expect(page.locator('.timeline button')).toBeFocused()
+        }
+        await key('Tab')
+        await editor()
+        await expect(field).toHaveValue(shared ? 'Nutrição Total' : '')
+        await page.keyboard.type('CEP')
+        await expect(field).toHaveValue('CEP')
+        await editor()
+        await key('Tab')
+        await checkFocus(buttons.first())
+        await key('Shift+Tab')
+        await editor()
+        const tapCenter = async button => {
+          const point = await button.evaluate(el => {
+            const r = el.getBoundingClientRect()
+            const x = r.x + r.width / 2
+            const y = r.y + r.height / 2
+            return { x, y, hit: el.contains(document.elementFromPoint(x, y)) }
+          })
+          expect(point.hit, 'centro da ação livre para toque').toBe(true)
+          await page.touchscreen.tap(point.x, point.y)
+        }
+        const writes = () => page.evaluate(() => window.searchWrites)
+        expect(await page.evaluate(() => typeof window.recordSearchCopy === 'function' &&
+          navigator.clipboard.writeText === window.recordSearchCopy)).toBe(true)
+        expect(await writes()).toEqual([])
+        const url = 'https://victoraurelio.com/?projectSearch=CEP' + (shared ? '#projects' : '')
+        // In Portuguese the copy button already wraps below the visible row.
+        if (!pt) {
+          await tapCenter(buttons.last())
+          expect(await writes()).toEqual([url])
+        }
+        await tapCenter(buttons.first())
+        await expect(field).toHaveValue('')
+        await expect(field).toBeFocused()
+        expect(await writes()).toEqual(pt ? [] : [url])
+        await page.keyboard.type('CEP')
+        await expect(field).toHaveValue('CEP')
+        await editor()
+        const before = await field.boundingBox()
+        await tapCenter(page.locator('.cookie-close'))
+        await expect(page.locator('.cookie-consent-banner')).toHaveCount(0)
+        expect(await field.boundingBox()).toEqual(before)
+        await expect(field).toHaveValue('CEP')
+        expect(await writes()).toEqual(pt ? [] : [url])
+      })
+    })
+  }
+}
