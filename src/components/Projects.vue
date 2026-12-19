@@ -351,8 +351,9 @@ export default {
   },
   methods: {
     restoreSearchEdit(edit) {
-      const hash = this.$route.hash
-      const anchor = hash && document.getElementById(hash.slice(1))
+      const route = this.$route
+      const rawHash = window.location.hash
+      const anchor = route.hash && document.getElementById(route.hash.slice(1))
       if (!anchor || document.readyState === 'complete') {
         this.focusSearchEdit(edit)
         return
@@ -370,7 +371,8 @@ export default {
         cancel()
         if (
           !this.$refs.projectSearch ||
-          window.location.hash !== hash ||
+          this.$route !== route ||
+          window.location.hash !== rawHash ||
           (document.activeElement !== document.body &&
             document.activeElement !== anchor)
         )
@@ -385,9 +387,25 @@ export default {
           active.focus({ preventScroll: true })
         else this.focusSearchEdit(edit, anchor)
       }
+      // A printable key can arrive before the first scroll, frame or load.
+      // Let the browser insert it in the original selection.
+      const onKey = (event) => {
+        if (event.key === 'Shift') return
+        if (
+          edit.focused &&
+          event.isTrusted &&
+          !event.isComposing &&
+          !event.ctrlKey &&
+          !event.metaKey &&
+          !event.altKey &&
+          event.key.length === 1
+        )
+          restore()
+        else cancel()
+      }
+      window.addEventListener('keydown', onKey, options)
       for (const type of [
         'pointerdown',
-        'keydown',
         'wheel',
         'click',
         'popstate',

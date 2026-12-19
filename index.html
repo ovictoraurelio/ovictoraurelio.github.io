@@ -42,12 +42,21 @@
           reset()
           if (last?.field === field) return last
         }
+        const rememberSelection = () => {
+          if (!edit || edit.field.value !== edit.value) return
+          edit.selectionStart = edit.field.selectionStart
+          edit.selectionEnd = edit.field.selectionEnd
+          edit.selectionDirection = edit.field.selectionDirection
+        }
+        window.addEventListener('selectionchange', rememberSelection, options)
+        window.addEventListener('keyup', rememberSelection, options)
         window.addEventListener('input', (event) => {
           const field = event.target
           if (field.id === 'project-search' && event.isTrusted) {
-            if (field === document.activeElement && (event.inputType || !field.value))
+            if (field === document.activeElement && (event.inputType || !field.value)) {
               edit = { field, value: field.value, y: window.scrollY }
-            else reset()
+              rememberSelection()
+            } else reset()
           }
         }, options)
         window.addEventListener('popstate', reset, options)

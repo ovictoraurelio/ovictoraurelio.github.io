@@ -2,13 +2,14 @@ const { test, expect } = require('@playwright/test')
 
 const shared = '/?keep=a&projectSearch=MATLAB&keep=b#projects'
 
-async function delayApp(page, path) {
+async function delayApp(page, path, image) {
   let release
   const gate = new Promise((resolve) => { release = resolve })
   await page.route('**/*', async (route) => {
     const url = new URL(route.request().url())
     if (url.origin !== new URL(test.info().project.use.baseURL).origin) return route.abort()
     if (/^\/assets\/app\.[^/]+\.js$/.test(url.pathname) || url.pathname === '/src/main.js') await gate
+    if (image && url.pathname === "/victor-aurelio.webp") await image
     await route.continue()
   })
   await page.goto(path, { waitUntil: 'commit' })
@@ -210,3 +211,72 @@ for (const action of ['contact', 'skip', 'projects', 'back']) {
     if (action === 'contact') await expect(page.locator('.contact-direct')).toBeFocused()
   })
 }
+
+for (const [fragment, target] of [['%70rojects', 'projects'], ['%6Dain-content', 'main-content']]) {
+  test('continua a busca sem reescrever #' + fragment, async ({ page }) => {
+    const path = shared.replace('#projects', '#' + fragment)
+    const mount = await delayApp(page, path)
+    const field = page.getByRole('searchbox')
+    await field.click()
+    await page.keyboard.type('CEP')
+    await page.keyboard.press('ArrowLeft')
+    await mount()
+    expect(new URL(page.url()).hash).toBe('#' + fragment)
+    await expect(page).toHaveURL(path.replace('MATLAB', 'CEP'))
+    await expect(page.locator('#' + target)).toHaveCount(1)
+    await expect(page.locator('.project-card')).toHaveId('project-cep')
+    expect(await field.evaluate(e => [e === document.activeElement, e.selectionStart, e.selectionEnd])).toEqual([true, 2, 2])
+    await page.keyboard.press('x')
+    await expect(field).toHaveValue('CExP')
+  })
+}
+
+test('a seleção pertence ao texto editado mesmo após reposição curta', async ({ page }) => {
+  const mount = await delayApp(page, shared)
+  const field = page.getByRole('searchbox')
+  await field.click()
+  await page.keyboard.type('CEP')
+  await page.keyboard.press('ArrowLeft')
+  expect(await field.evaluate(e => e.selectionStart)).toBe(2)
+  await field.evaluate(e => { e.value = 'A' })
+  await mount()
+  await expect(field).toHaveValue('CEP')
+  expect(await field.evaluate(e => [e.selectionStart, e.selectionEnd])).toEqual([2, 2])
+  await page.keyboard.press('x')
+  await expect(field).toHaveValue('CExP')
+})
+
+test('continua digitando antes do quadro com a seção já alinhada', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 900 })
+  let finish
+  const image = new Promise(resolve => { finish = resolve })
+  const mount = await delayApp(page, shared, image)
+  const field = page.getByRole('searchbox')
+  try {
+    await field.click()
+    await page.locator('#projects').evaluate(e => e.scrollIntoView())
+    await page.keyboard.type('CEP')
+    await page.keyboard.press('ArrowLeft')
+    const y = await page.evaluate(() => {
+      const request = window.requestAnimationFrame.bind(window)
+      const queue = []
+      window.requestAnimationFrame = fn => queue.push(fn)
+      window.resumeFrames = () => {
+        window.requestAnimationFrame = request
+        queue.forEach(fn => request(fn))
+      }
+      return scrollY
+    })
+    const loaded = mount()
+    await page.waitForLoadState('domcontentloaded')
+    expect(await page.evaluate(() => [document.readyState, scrollY])).toEqual(['interactive', y])
+    await page.keyboard.press('x')
+    const value = await field.inputValue()
+    await page.evaluate(() => window.resumeFrames())
+    finish()
+    await loaded
+    expect(value).toBe('CExP')
+    await expect(field).toBeFocused()
+    await expect(field).toHaveValue('CExP')
+  } finally { finish() }
+})

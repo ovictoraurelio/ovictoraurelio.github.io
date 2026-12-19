@@ -169,12 +169,13 @@ const preserveMountState = (app, isClient, router) => {
     if (edit) {
       editedEntries.add(router.currentRoute.value)
       const rect = field.getBoundingClientRect()
+      const selection = field.value === edit.value ? field : edit
       searchEdit = {
         value: edit.value,
         scrolled: window.scrollY !== edit.y,
-        start: field.selectionStart,
-        end: field.selectionEnd,
-        direction: field.selectionDirection,
+        start: selection.selectionStart,
+        end: selection.selectionEnd,
+        direction: selection.selectionDirection,
         focused:
           active === field && rect.top >= 0 && rect.bottom <= window.innerHeight
       }
