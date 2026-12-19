@@ -70,12 +70,9 @@ export default {
           const rect = target.getBoundingClientRect()
           if (Math.abs(rect.top - top) <= 1) return
 
-          // Reaching the end can leave the entire focused link in view.
-          const page = document.documentElement
-          if (
-            rect.top < top &&
-            window.scrollY + page.clientHeight >= page.scrollHeight - 1
-          ) {
+          // Keep the link anchored while scrolling toward the footer, even in steps.
+          if (rect.top < top) {
+            const page = document.documentElement
             const style = getComputedStyle(target)
             const ring =
               parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset)

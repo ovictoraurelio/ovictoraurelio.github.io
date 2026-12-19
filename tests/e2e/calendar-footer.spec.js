@@ -51,7 +51,7 @@ for (const [width, height, locale] of [
       'expansão',
       'perfil em foco',
       'leitura',
-      ...(width === 320 ? ['perfil no fim da página'] : [])
+      ...(width === 320 ? ['perfil no fim da página', 'rolagem em etapas'] : [])
     ]) {
       test(`Marca e perfis com aviso aberto e ${mode}`, async ({
         page,
@@ -93,15 +93,26 @@ for (const [width, height, locale] of [
         await checkLink(brand)
         if (mode !== 'sem seleção') {
           const reading = mode === 'leitura'
-          const atEnd = mode === 'perfil no fim da página'
+          const gradual = mode === 'rolagem em etapas'
+          const atEnd = gradual || mode === 'perfil no fim da página'
           const profile = mode === 'perfil em foco' || atEnd
           if (reading || profile) {
             await tab()
             await checkLink(links.first())
           }
           if (atEnd) {
-            const start = await page.evaluate(() => scrollY)
+            let start = await page.evaluate(() => scrollY)
             await page.mouse.move(100, 180)
+            if (gradual) {
+              const end = await page.evaluate(
+                () => document.documentElement.scrollHeight - innerHeight
+              )
+              await page.mouse.wheel(0, Math.floor((end - start) / 2))
+              await page.waitForFunction((y) => scrollY > y, start)
+              start = await page.evaluate(() => scrollY)
+              expect(start).toBeLessThan(end)
+              await checkLink(links.first())
+            }
             await page.mouse.wheel(0, 430)
             await page.waitForFunction(
               (y) =>
