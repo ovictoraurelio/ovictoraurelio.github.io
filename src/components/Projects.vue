@@ -236,6 +236,7 @@ const normalizeSearch = (text) =>
 
 export default {
   components: { AppIcon },
+  inject: ['takeProjectSearchEdit'],
   data: () => ({
     expandedItems: new Set(),
     showAll: false,
@@ -300,8 +301,14 @@ export default {
     }
   },
   mounted() {
-    this.searchQuery = readProjectSearch(window.location.search)
-    this.openPermalink(this.$route, true)
+    const edit = this.takeProjectSearchEdit()
+    if (edit) {
+      this.searchQuery = limitProjectSearch(edit.value)
+      this.$nextTick(() => this.restoreSearchEdit(edit))
+    } else {
+      this.searchQuery = readProjectSearch(window.location.search)
+      this.openPermalink(this.$route, true)
+    }
     this.syncSearchUrl()
     window.addEventListener('popstate', this.restoreSearchHistory)
     this.removeSearchHook = this.$router.beforeEach(() => {
@@ -343,6 +350,40 @@ export default {
     cancelAnimationFrame(this.permalinkFrame)
   },
   methods: {
+    restoreSearchEdit({ focused, scrolled, start, end, direction }) {
+      // The browser can follow the original fragment even if the router skips it.
+      const id = this.$route.hash.slice(1)
+      const anchor = id && document.getElementById(id)
+      if (anchor && anchor.matches('section, article, main')) {
+        anchor.removeAttribute('id')
+        requestAnimationFrame(() => {
+          if (anchor.isConnected && !anchor.id) anchor.id = id
+        })
+      }
+      const field = this.$refs.projectSearch
+      if (
+        !focused ||
+        !field ||
+        document.activeElement !== document.body ||
+        !document.hasFocus()
+      )
+        return
+      // Locale and collapsed sections can move the editor behind fixed UI.
+      const rect = field.getBoundingClientRect()
+      const header = document.querySelector('.site-header')
+      const banner = document.querySelector('.cookie-consent-banner')
+      const top = header?.getBoundingClientRect().bottom || 0
+      const bottom = banner?.getBoundingClientRect().top ?? window.innerHeight
+      if (rect.top < top + 8 || rect.bottom > bottom - 8) {
+        if (scrolled) return
+        window.scrollBy({
+          top: rect.top + (rect.height - top - bottom) / 2,
+          behavior: 'instant'
+        })
+      }
+      field.focus({ preventScroll: true })
+      field.setSelectionRange(start, end, direction)
+    },
     restoreSearchHistory() {
       this.restoringSearch = true
     },

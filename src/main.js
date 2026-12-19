@@ -141,7 +141,15 @@ const globalState = reactive({
   openSite: false
 })
 
-const preserveNavigationFocusOnMount = (app, isClient) => {
+let skipInitialScroll = false
+
+const preserveMountState = (app, isClient) => {
+  let searchEdit = null
+  app.provide('takeProjectSearchEdit', () => {
+    const edit = searchEdit
+    searchEdit = null
+    return edit
+  })
   let pending = null
   app.provide('takeNavigationMountFocus', () => {
     const request = pending
@@ -154,6 +162,20 @@ const preserveNavigationFocusOnMount = (app, isClient) => {
   app.mount = (...args) => {
     app.mount = mount
     const active = document.activeElement
+    const field = document.getElementById('project-search')
+    if (field?.searchEditY !== undefined) {
+      skipInitialScroll = true
+      const rect = field.getBoundingClientRect()
+      searchEdit = {
+        value: field.value,
+        scrolled: window.scrollY !== field.searchEditY,
+        start: field.selectionStart,
+        end: field.selectionEnd,
+        direction: field.selectionDirection,
+        focused:
+          active === field && rect.top >= 0 && rect.bottom <= window.innerHeight
+      }
+    }
     const selector = [
       '.brand',
       '.main-nav a[href="/#about"]',
@@ -176,6 +198,7 @@ const preserveNavigationFocusOnMount = (app, isClient) => {
       return mount(...args)
     } finally {
       pending = null
+      searchEdit = null
     }
   }
 }
@@ -185,12 +208,16 @@ export const createApp = ViteSSG(
   {
     routes,
     scrollBehavior(to, from, savedPosition) {
+      if (skipInitialScroll) {
+        skipInitialScroll = false
+        return false
+      }
       if (savedPosition) return savedPosition
       return to.hash ? { el: to.hash, top: 110 } : { top: 0 }
     }
   },
   ({ app, head, router, isClient }) => {
-    preserveNavigationFocusOnMount(app, isClient)
+    preserveMountState(app, isClient)
     app.use(trackingPlugin)
 
     const i18n = createI18n({
