@@ -46,39 +46,36 @@
             {{ $t('ui.calendar.change') }}<AppIcon name="close" />
           </button>
         </div>
-        <div v-if="status !== 'ready'" class="calendar-state" role="status">
-          <AppIcon name="clock" />
-          <p>
-            {{
-              $t(
-                status === 'loading'
-                  ? 'ui.calendar.loading'
-                  : status === 'error'
-                  ? 'ui.calendar.unavailable'
-                  : 'ui.calendar.select'
-              )
-            }}
-          </p>
-          <a
-            v-if="status === 'error' && selectedLink"
-            class="button button-outline"
-            :href="selectedLink.url"
-            target="_blank"
-            rel="noopener noreferrer"
-            >{{ $t('ui.calendar.open') }}<AppIcon name="external"
-          /></a>
-        </div>
         <div
           id="roam-booking"
           class="calendar-embed"
           :class="{ 'embed-loading': status !== 'ready' }"
           :aria-busy="status === 'loading'"></div>
-        <div
-          v-if="selectedLink && status !== 'error'"
-          class="calendar-fallback-link">
-          <a :href="selectedLink.url" target="_blank" rel="noopener noreferrer"
-            >{{ $t('ui.calendar.open') }}<AppIcon name="external"
-          /></a>
+        <div :role="status !== 'ready' ? 'status' : null">
+          <div v-if="status !== 'ready'" class="calendar-state">
+            <AppIcon name="clock" />
+            <p>
+              {{
+                $t(
+                  status === 'loading'
+                    ? 'ui.calendar.loading'
+                    : status === 'error'
+                    ? 'ui.calendar.unavailable'
+                    : 'ui.calendar.select'
+                )
+              }}
+            </p>
+          </div>
+          <div class="calendar-fallback-link">
+            <a
+              ref="directLink"
+              :class="{ 'button button-outline': status === 'error' }"
+              :href="selectedLink.url"
+              target="_blank"
+              rel="noopener noreferrer"
+              >{{ $t('ui.calendar.open') }}<AppIcon name="external"
+            /></a>
+          </div>
         </div>
       </div>
     </div>
@@ -149,6 +146,16 @@ export default {
       }
     ]
   }),
+  watch: {
+    status: {
+      flush: 'post',
+      handler(status) {
+        const link = this.$refs.directLink
+        if (status === 'ready' && link?.matches(':focus-visible'))
+          link.scrollIntoView({ block: 'center' })
+      }
+    }
+  },
   beforeUnmount() {
     this.resetSelection()
   },
