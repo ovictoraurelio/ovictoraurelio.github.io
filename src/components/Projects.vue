@@ -236,6 +236,7 @@ const normalizeSearch = (text) =>
 
 export default {
   components: { AppIcon },
+  inject: ['takeProjectLinkMountFocus'],
   data: () => ({
     expandedItems: new Set(),
     showAll: false,
@@ -300,9 +301,11 @@ export default {
     }
   },
   mounted() {
+    const mountFocus = this.takeProjectLinkMountFocus()
+    this.restoreMountLinkFocus(mountFocus)
     this.searchQuery = readProjectSearch(window.location.search)
     this.openPermalink(this.$route, true)
-    this.syncSearchUrl()
+    this.syncSearchUrl(mountFocus)
     window.addEventListener('popstate', this.restoreSearchHistory)
     this.removeSearchHook = this.$router.beforeEach(() => {
       const current =
@@ -343,17 +346,45 @@ export default {
     cancelAnimationFrame(this.permalinkFrame)
   },
   methods: {
+    async restoreMountLinkFocus(request) {
+      if (!request) return
+      try {
+        await this.$nextTick()
+        if (!request.wasLost()) return
+        // The initial router scroll runs after mounting, before the next frame.
+        await new Promise((resolve) => requestAnimationFrame(resolve))
+        if (!request.wasLost()) return
+        const project = this.visibleProjects.find(
+          (item) => item.projectId === request.projectId
+        )
+        if (!project) return
+        const card = Array.from(this.$el.querySelectorAll('.project-card')).find(
+          (element) => element.id === project.projectId
+        )
+        const target = card?.querySelector('.project-actions > a.text-link')
+        if (!target?.getClientRects().length) return
+        request.dispose()
+        target.scrollIntoView({ block: 'center', behavior: 'instant' })
+        target.focus({ preventScroll: true })
+      } finally {
+        request.dispose()
+      }
+    },
     restoreSearchHistory() {
       this.restoringSearch = true
     },
-    syncSearchUrl() {
-      const url = new URL(window.location.href)
+    syncSearchUrl(mountFocus) {
+      const before = window.location.href
+      const url = new URL(before)
       if (!['/', '/home'].includes(url.pathname)) return
       if (this.normalizedQuery)
         url.searchParams.set(PROJECT_SEARCH_PARAM, this.searchQuery)
       else url.searchParams.delete(PROJECT_SEARCH_PARAM)
-      if (url.href !== window.location.href)
+      if (url.href !== before) {
         window.history.replaceState(window.history.state, '', url.href)
+        if (this.visibleProjects.some(item => item.projectId === mountFocus?.projectId))
+          mountFocus.acceptSearchNormalization(before, url.href)
+      }
     },
     async openPermalink(route, preserveSearch = false) {
       const version = ++this.permalinkVersion
