@@ -239,3 +239,41 @@ test('visita 404 com aceite registra apenas a rota genérica', async ({ browser,
     await context.close()
   }
 })
+
+test('abrir uma nova aba não leva o endereço da 404 e preserva referências válidas', async ({ browser, staticOrigin }) => {
+  const context = await browser.newContext({ serviceWorkers: 'block' })
+  try {
+    await blockExternal(context, staticOrigin)
+    const page = await context.newPage()
+    const address = staticOrigin + '/lost/marker%3Apath?ref=marker%3Aquery#marker%3Ahash'
+    expect((await page.goto(address)).status()).toBe(404)
+    await page.waitForFunction(() => document.querySelector('#app')?.__vue_app__)
+
+    const checkTab = async (link, destination, referrer) => {
+      const [tab, request] = await Promise.all([
+        context.waitForEvent('page'),
+        context.waitForEvent('request', request => request.isNavigationRequest()),
+        link.click({ button: 'middle' })
+      ])
+      await expect(tab).toHaveURL(staticOrigin + destination)
+      expect(await request.headerValue('referer')).toBe(referrer || null)
+      expect(await tab.evaluate(() => document.referrer)).toBe(referrer)
+      await tab.close()
+    }
+    await checkTab(page.locator('.cookie-actions a'), '/privacy', '')
+    await page.locator('.cookie-close').click()
+    const links = page.locator('.not-found a, header .brand, footer a[href="/privacy"]')
+    await expect(links).toHaveCount(6)
+    for (const link of await links.all()) {
+      await checkTab(link, await link.getAttribute('href'), '')
+    }
+    await page.getByRole('link', { name: 'Ver projetos', exact: true }).click()
+    await expect(page).toHaveURL(staticOrigin + '/#projects')
+    await checkTab(page.locator('footer a[href="/privacy"]'), '/privacy', staticOrigin + '/')
+    await page.goBack()
+    await expect(page).toHaveURL(address)
+    await checkTab(page.locator('header .brand'), '/', '')
+  } finally {
+    await context.close()
+  }
+})

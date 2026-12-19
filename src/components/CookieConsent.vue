@@ -15,9 +15,12 @@
     <div class="cookie-actions">
       <button class="button button-small" type="button" @click="acceptCookies">
         {{ $t('cookies.accept') }}<AppIcon name="check" /></button
-      ><RouterLink class="text-link" to="/privacy">{{
-        $t('cookies.learnMore')
-      }}</RouterLink>
+      ><RouterLink
+        :referrerpolicy="$route.meta.notFound ? 'no-referrer' : null"
+        class="text-link"
+        to="/privacy"
+        >{{ $t('cookies.learnMore') }}</RouterLink
+      >
     </div>
   </aside>
 </template>
