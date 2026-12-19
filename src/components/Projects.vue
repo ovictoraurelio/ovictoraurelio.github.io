@@ -450,10 +450,13 @@ export default {
   text-align: left;
   scroll-margin-block: 120px 80px;
 }
-.project-copy:disabled,
+.project-copy:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
 .project-copy[aria-disabled='true'],
 .project-search-controls button[aria-disabled='true'] {
-  opacity: 0.6;
+  color: var(--muted);
   cursor: wait;
 }
 .project-copy-status,
@@ -517,5 +520,14 @@ export default {
 }
 .project-search-empty .button {
   margin-top: 16px;
+}
+.project-search-controls button:last-child {
+  scroll-margin-block-start: 100px;
+}
+/* Reserve space for the notice and the focus outline, even in short windows. */
+.app-container:has(> .cookie-consent-banner)
+  .projects-section
+  :is(.project-link-input, .project-copy, .project-search-controls button:last-child) {
+  scroll-margin-block: clamp(82px, 100vh - 280px, 120px) 220px;
 }
 </style>

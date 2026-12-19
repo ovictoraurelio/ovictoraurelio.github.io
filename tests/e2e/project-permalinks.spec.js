@@ -120,9 +120,15 @@ for (const [name, path, selector, key] of [
     await page.keyboard.press('Shift+Tab')
     await page.keyboard.press('Tab')
     await expect(copy).toBeFocused()
+    const indicator = () => copy.evaluate(button => {
+      const { outline, outlineOffset, opacity } = getComputedStyle(button)
+      return { outline, outlineOffset, opacity }
+    })
+    const normal = await indicator()
     await page.keyboard.press(key)
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
     await expect(copy).toBeDisabled()
+    expect(await indicator()).toEqual(normal)
     expect(await copy.evaluate(button => button.matches(':focus-visible'))).toBe(true)
     await expect(copy).toBeFocused()
     await expect(page.locator('.project-copy-status')).toHaveCount(0)
@@ -140,6 +146,44 @@ for (const [name, path, selector, key] of [
     expect(await manual.evaluate(input => input.value.slice(input.selectionStart, input.selectionEnd))).toBe(publicOrigin + path)
   })
 }
+
+test('campo manual da busca e contorno ficam acima do aviso após Tab e retorno', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.addInitScript(() => {
+    localStorage.setItem('preferredLocale', 'en')
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: () => new Promise((resolve, reject) => { window.deny = reject }) }
+    })
+  })
+  await page.goto('/?projectSearch=MATLAB#projects')
+  const copy = page.getByRole('button', { name: 'Copy search link' })
+  await expect(copy).toBeVisible()
+  for (let i = 0; i < 60 && !await copy.evaluate(el => el === document.activeElement); i++) {
+    await page.keyboard.press('Tab')
+  }
+  await expect(copy).toBeFocused()
+  await page.keyboard.press('Space')
+  await expect(copy).toBeDisabled()
+  const y = await page.evaluate(() => scrollY)
+  await page.evaluate(() => window.deny(new DOMException('Denied', 'NotAllowedError')))
+  const manual = page.locator('#project-search-link')
+  await expect(manual).toBeVisible()
+  expect(await page.evaluate(() => scrollY)).toBe(y)
+  for (const control of [manual, copy, manual]) {
+    await page.keyboard.press(control === copy ? 'Shift+Tab' : 'Tab')
+    await expect(control).toBeFocused()
+    const fits = await control.evaluate(el => {
+      const rect = el.getBoundingClientRect()
+      const style = getComputedStyle(el)
+      const edge = parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset)
+      const header = document.querySelector('.site-header').getBoundingClientRect()
+      const notice = document.querySelector('.cookie-consent-banner').getBoundingClientRect()
+      return el.matches(':focus-visible') && rect.top - edge >= header.bottom &&
+        rect.bottom + edge <= notice.top && rect.left >= edge && rect.right + edge <= innerWidth
+    })
+    expect(fits).toBe(true)
+  }
+})
 
 for (const locale of ['pt', 'en']) {
   test(`onze identidades, aliases e ordem independentes do idioma (${locale})`, async ({ page }) => {
