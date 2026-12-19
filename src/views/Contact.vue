@@ -22,6 +22,7 @@
             :to="calendarTarget"
             :target="hasDraft ? '_blank' : null"
             :rel="hasDraft ? 'noopener noreferrer' : null"
+            @focus="revealMeetingLink"
             >{{ $t('scheduleMeeting')
             }}<template v-if="hasDraft">
               ({{ $t('ui.contact.calendarNewTab') }})</template
@@ -305,6 +306,24 @@ export default {
   methods: {
     recordNativeInvalid(event) {
       this.nativeInvalidFields[event.target.name] = true
+    },
+    revealMeetingLink({ target }) {
+      if (!target.matches(':focus-visible')) return
+      const banner = document
+        .querySelector('.cookie-consent-banner')
+        ?.getBoundingClientRect()
+      if (!banner) return
+
+      const link = target.getBoundingClientRect()
+      // Leave room for the focus outline without hiding it under the header.
+      const gap = 7 // 2px outline and 5px offset
+      if (link.right + gap <= banner.left || link.left - gap >= banner.right)
+        return
+      const delta = Math.ceil(link.bottom + gap - banner.top)
+      if (delta <= 0) return
+      const header = document.querySelector('.site-header')
+      const top = header?.getBoundingClientRect().bottom || 0
+      if (link.top - delta >= top + gap) window.scrollBy(0, delta)
     },
     updateValidation(event) {
       this.validationErrorKey = null
