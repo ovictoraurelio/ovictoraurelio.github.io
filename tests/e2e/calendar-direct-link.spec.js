@@ -22,7 +22,14 @@ for (const scenario of [
   test.describe(`Link direto da agenda em ${locale}`, () => {
     test.use({ locale, viewport: { width, height }, serviceWorkers: 'block' })
 
-    for (const result of ['falha', 'tempo esgotado', 'sucesso']) {
+    for (const result of [
+      'falha',
+      'tempo esgotado',
+      'sucesso',
+      'rolagem',
+      'redimensionamento',
+      'duas alturas no mesmo turno'
+    ]) {
       test(`Enter abre a duração escolhida após ${result}`, async ({
         page,
         context,
@@ -85,7 +92,52 @@ for (const scenario of [
           'true'
         )
         const route = await script.promise
-        if (result === 'sucesso') {
+        const batch = result === 'duas alturas no mesmo turno'
+        if (batch || result === 'rolagem' || result === 'redimensionamento') {
+          const reading = result === 'rolagem'
+          const title = page.locator('h1')
+          if (reading) {
+            await page.mouse.move(width / 2, 120)
+            await page.mouse.wheel(0, -3000)
+            await expect(title).toBeInViewport({ ratio: 1 })
+            await expect(link).not.toBeInViewport()
+            await expect(link).toBeFocused()
+          }
+          const titleY = (await title.boundingBox()).y
+          const checkPosition = async () => {
+            await page.evaluate(
+              () =>
+                new Promise((resolve) =>
+                  requestAnimationFrame(() => requestAnimationFrame(resolve))
+                )
+            )
+            if (reading) {
+              await expect(link).toBeFocused()
+              expect((await title.boundingBox()).y).toBeCloseTo(titleY, 0)
+            } else await checkFocus()
+          }
+          await route.fulfill({
+            contentType: 'application/javascript',
+            body: `window.Roam = { initLobbyEmbed({parentElement, onSizeChange}) {
+              window.resizeCalendar = height => onSizeChange(300, height)
+              const frame = document.createElement('iframe')
+              frame.srcdoc = '<p>Mock</p>'
+              parentElement.append(frame)
+            }}`
+          })
+          await expect(page.locator('#roam-booking')).toHaveAttribute(
+            'aria-busy',
+            'false'
+          )
+          await checkPosition()
+          const updates = batch ? [[940, 1540], [2240]] : [[940], [1540]]
+          for (const heights of updates) {
+            await page.evaluate((values) => {
+              for (const height of values) window.resizeCalendar(height)
+            }, heights)
+            await checkPosition()
+          }
+        } else if (result === 'sucesso') {
           await route.fulfill({
             contentType: 'application/javascript',
             body: 'window.Roam = { initLobbyEmbed: ({ onSizeChange }) => onSizeChange(300, 640) }'
@@ -100,7 +152,7 @@ for (const scenario of [
           await expect(page.getByRole('status')).toContainText(error)
           if (result === 'tempo esgotado') await route.abort()
         }
-        await checkFocus()
+        if (result !== 'rolagem') await checkFocus()
         await expect(link).toHaveAttribute('rel', 'noopener noreferrer')
         const popup = context.waitForEvent('page')
         await page.keyboard.press('Enter')

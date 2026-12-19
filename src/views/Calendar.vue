@@ -73,6 +73,7 @@
               :href="selectedLink.url"
               target="_blank"
               rel="noopener noreferrer"
+              @focus="followDirectLink = true"
               >{{ $t('ui.calendar.open') }}<AppIcon name="external"
             /></a>
           </div>
@@ -84,6 +85,23 @@
 
 <script>
 import AppIcon from '../components/AppIcon.vue'
+
+const linkIsVisible = (link) => {
+  const rect = link.getBoundingClientRect()
+  const style = getComputedStyle(link)
+  const ring = parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset)
+  const header = document.querySelector('.site-header')?.getBoundingClientRect()
+  const notice = document
+    .querySelector('.cookie-consent-banner')
+    ?.getBoundingClientRect()
+  return (
+    rect.top - ring >= (header?.bottom ?? 0) &&
+    rect.bottom + ring <= window.innerHeight &&
+    (!notice ||
+      rect.left - ring >= notice.right ||
+      rect.bottom + ring <= notice.top)
+  )
+}
 
 const ROAM_SCRIPT_ID = 'roam-lobby-embed-script'
 const ROAM_SCRIPT_SRC = 'https://ro.am/lobbylinks/embed.js'
@@ -131,6 +149,7 @@ export default {
     status: 'idle',
     selectionVersion: 0,
     embedTimeout: null,
+    followDirectLink: false,
     roamLinks: [
       {
         id: 'roam-30min',
@@ -146,16 +165,6 @@ export default {
       }
     ]
   }),
-  watch: {
-    status: {
-      flush: 'post',
-      handler(status) {
-        const link = this.$refs.directLink
-        if (status === 'ready' && link?.matches(':focus-visible'))
-          link.scrollIntoView({ block: 'center' })
-      }
-    }
-  },
   beforeUnmount() {
     this.resetSelection()
   },
@@ -199,6 +208,33 @@ export default {
         if (version === this.selectionVersion && this.status === 'loading')
           this.status = 'error'
       }, 8000)
+      let linkCheckPending = false
+      const showEmbed = (height) => {
+        if (version !== this.selectionVersion) return
+        const directLink = this.$refs.directLink
+        // Measure once before a burst of resizes. Intermediate heights can
+        // hide the link before Vue has a chance to restore its position.
+        if (
+          !linkCheckPending &&
+          (!directLink.matches(':focus-visible') || !linkIsVisible(directLink))
+        )
+          this.followDirectLink = false
+        if (Number.isFinite(Number(height)) && Number(height) > 0)
+          parentElement.style.height = Number(height) + 'px'
+        clearTimeout(this.embedTimeout)
+        this.status = 'ready'
+        if (!this.followDirectLink || linkCheckPending) return
+        linkCheckPending = true
+        this.$nextTick(() => {
+          linkCheckPending = false
+          if (
+            version === this.selectionVersion &&
+            directLink.matches(':focus-visible') &&
+            !linkIsVisible(directLink)
+          )
+            directLink.scrollIntoView({ block: 'center' })
+        })
+      }
       try {
         window.Roam.initLobbyEmbed({
           url: link.url,
@@ -206,25 +242,11 @@ export default {
           lobbyConfiguration: 'booking_only',
           accentColor: '#536346',
           theme: 'light',
-          onSizeChange: (_width, height) => {
-            if (version !== this.selectionVersion) return
-            if (Number.isFinite(Number(height)) && Number(height) > 0)
-              parentElement.style.height = Number(height) + 'px'
-            clearTimeout(this.embedTimeout)
-            this.status = 'ready'
-          }
+          onSizeChange: (_width, height) => showEmbed(height)
         })
         const iframe = parentElement.querySelector('iframe')
         if (iframe)
-          iframe.addEventListener(
-            'load',
-            () => {
-              if (version !== this.selectionVersion) return
-              clearTimeout(this.embedTimeout)
-              this.status = 'ready'
-            },
-            { once: true }
-          )
+          iframe.addEventListener('load', () => showEmbed(), { once: true })
       } catch (_error) {
         clearTimeout(this.embedTimeout)
         this.status = 'error'
