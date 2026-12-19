@@ -137,3 +137,76 @@ test('respeita uma rolagem curta posterior à edição', async ({ page }) => {
   await expect(field).toHaveValue('CEP')
   expect(await page.evaluate(() => scrollY)).toBe(y + 60)
 })
+
+test('uma reposição silenciosa não vira busca compartilhada', async ({ page }) => {
+  const mount = await delayApp(page, shared)
+  const field = page.getByRole('searchbox')
+  await field.click()
+  await page.keyboard.type('CEP')
+  await field.evaluate(e => { e.value = 'Absens' })
+  await mount()
+  expect(await field.inputValue()).toBe('CEP')
+  await expect(page).toHaveURL(shared.replace('MATLAB', 'CEP'))
+  await expect(page.locator('.project-card')).toHaveId('project-cep')
+})
+
+for (const action of ['contact', 'skip', 'projects', 'back']) {
+  test('mantém o destino antes do primeiro quadro em ' + action, async ({ page }) => {
+    const errors = []
+    page.on('pageerror', error => errors.push(error.message))
+    page.on('console', message => {
+      if (message.type() === 'error' && message.text().includes('TypeError')) errors.push(message.text())
+    })
+    const id = ['projects', 'back'].includes(action) ? 'projects' : 'main-content'
+    const mount = await delayApp(page, '/#' + id)
+    const field = page.getByRole('searchbox')
+    await field.click()
+    await page.keyboard.type('CEP')
+    const y = await page.evaluate(() => {
+      const request = window.requestAnimationFrame.bind(window)
+      const cancel = window.cancelAnimationFrame.bind(window)
+      const pending = new Map()
+      let key = 0
+      window.requestAnimationFrame = fn => { pending.set(--key, fn); return key }
+      window.cancelAnimationFrame = k => { if (!pending.delete(k)) cancel(k) }
+      window.resumeFrames = () => {
+        window.requestAnimationFrame = request
+        window.cancelAnimationFrame = cancel
+        for (const fn of pending.values()) request(fn)
+      }
+      return scrollY
+    })
+    await mount()
+    const initial = await page.locator('#' + id).count()
+    await expect(field).toBeFocused()
+    expect(await page.evaluate(() => scrollY)).toBe(y)
+    if (action === 'skip') {
+      for (let i = 0; i < 40 && !await page.locator('.skip-link:focus').count(); i++)
+        await page.keyboard.press('Shift+Tab')
+      await expect(page.locator('.skip-link')).toBeFocused()
+      await page.keyboard.press('Enter')
+    } else {
+      const link = page.locator(action === 'contact' ? '.header-contact'
+        : '.main-nav a[href="/#' + (action === 'back' ? 'work' : 'projects') + '"]')
+      const rect = await link.boundingBox()
+      await page.mouse.click(rect.x + rect.width / 2, rect.y + rect.height / 2)
+      if (action === 'back') {
+        await expect(page.locator('#work')).toBeFocused()
+        await page.goBack({ waitUntil: 'commit' })
+      }
+    }
+    const destination = page.locator('#' + id)
+    const active = await page.evaluate(() => document.activeElement.id)
+    await page.evaluate(() => window.resumeFrames())
+    expect(errors).toEqual([])
+    expect(initial).toBe(1)
+    expect(active).toBe(id)
+    await expect(destination).toHaveCount(1)
+    await expect(destination).toBeFocused()
+    if (action === 'contact') await expect(page).toHaveURL('/contact')
+    if (action === 'back') await expect.poll(() => page.evaluate(() => scrollY)).toBe(y)
+    await page.keyboard.press('Tab')
+    if (id === 'projects') await expect(field).toBeFocused()
+    if (action === 'contact') await expect(page.locator('.contact-direct')).toBeFocused()
+  })
+}

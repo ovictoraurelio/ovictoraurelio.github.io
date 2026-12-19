@@ -350,21 +350,67 @@ export default {
     cancelAnimationFrame(this.permalinkFrame)
   },
   methods: {
-    restoreSearchEdit({ focused, scrolled, start, end, direction }) {
-      // The browser can follow the original fragment even if the router skips it.
-      const id = this.$route.hash.slice(1)
-      const anchor = id && document.getElementById(id)
-      if (anchor && anchor.matches('section, article, main')) {
-        anchor.removeAttribute('id')
-        requestAnimationFrame(() => {
-          if (anchor.isConnected && !anchor.id) anchor.id = id
-        })
+    restoreSearchEdit(edit) {
+      const hash = this.$route.hash
+      const anchor = hash && document.getElementById(hash.slice(1))
+      if (!anchor || document.readyState === 'complete') {
+        this.focusSearchEdit(edit)
+        return
       }
+
+      // Native fragment navigation follows DOMContentLoaded. Keep its target
+      // available, then restore the edit unless a newer action took precedence.
+      const active = document.activeElement
+      const y = window.scrollY
+      const controller = new AbortController()
+      const options = { signal: controller.signal, capture: true }
+      const cancel = () => controller.abort()
+      const restore = () => {
+        if (controller.signal.aborted) return
+        cancel()
+        if (
+          !this.$refs.projectSearch ||
+          window.location.hash !== hash ||
+          (document.activeElement !== document.body &&
+            document.activeElement !== anchor)
+        )
+          return
+        if (window.scrollY !== y)
+          window.scrollTo({ top: y, behavior: 'instant' })
+        if (
+          active !== document.body &&
+          active.isConnected &&
+          document.hasFocus()
+        )
+          active.focus({ preventScroll: true })
+        else this.focusSearchEdit(edit, anchor)
+      }
+      for (const type of [
+        'pointerdown',
+        'keydown',
+        'wheel',
+        'click',
+        'popstate',
+        'hashchange'
+      ])
+        window.addEventListener(type, cancel, options)
+      document.addEventListener(
+        'DOMContentLoaded',
+        () => {
+          window.addEventListener('scroll', restore, options)
+          requestAnimationFrame(restore)
+        },
+        options
+      )
+      window.addEventListener('load', restore, options)
+    },
+    focusSearchEdit({ focused, scrolled, start, end, direction }, anchor) {
       const field = this.$refs.projectSearch
       if (
         !focused ||
         !field ||
-        document.activeElement !== document.body ||
+        (document.activeElement !== document.body &&
+          document.activeElement !== anchor) ||
         !document.hasFocus()
       )
         return

@@ -29,26 +29,29 @@
   </head>
 
   <body>
-    <script>
+    <script data-project-search>
       if (['/', '/home'].includes(location.pathname)) {
         // An empty search can be either untouched or deliberately cleared.
         const controller = new AbortController()
         const options = { signal: controller.signal }
-        const reset = () => {
-          const field = document.getElementById('project-search')
-          if (field) delete field.searchEditY
+        let edit
+        const reset = () => { edit = undefined }
+        document.currentScript.takeEdit = field => {
+          controller.abort()
+          const last = edit
+          reset()
+          if (last?.field === field) return last
         }
         window.addEventListener('input', (event) => {
           const field = event.target
           if (field.id === 'project-search' && event.isTrusted) {
             if (field === document.activeElement && (event.inputType || !field.value))
-              field.searchEditY = window.scrollY
+              edit = { field, value: field.value, y: window.scrollY }
             else reset()
           }
         }, options)
         window.addEventListener('popstate', reset, options)
         window.addEventListener('hashchange', reset, options)
-        window.addEventListener('load', () => controller.abort(), options)
       }
     </script>
     <div id="app"></div>

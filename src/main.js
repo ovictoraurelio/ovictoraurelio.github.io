@@ -1,4 +1,5 @@
 import { ViteSSG } from 'vite-ssg'
+import { START_LOCATION } from 'vue-router'
 import { createI18n } from 'vue-i18n'
 import { reactive, ref, watch } from 'vue'
 
@@ -141,9 +142,9 @@ const globalState = reactive({
   openSite: false
 })
 
-let skipInitialScroll = false
+const editedEntries = new WeakSet()
 
-const preserveMountState = (app, isClient) => {
+const preserveMountState = (app, isClient, router) => {
   let searchEdit = null
   app.provide('takeProjectSearchEdit', () => {
     const edit = searchEdit
@@ -163,12 +164,14 @@ const preserveMountState = (app, isClient) => {
     app.mount = mount
     const active = document.activeElement
     const field = document.getElementById('project-search')
-    if (field?.searchEditY !== undefined) {
-      skipInitialScroll = true
+    const entry = document.querySelector('script[data-project-search]')
+    const edit = entry?.takeEdit?.(field)
+    if (edit) {
+      editedEntries.add(router.currentRoute.value)
       const rect = field.getBoundingClientRect()
       searchEdit = {
-        value: field.value,
-        scrolled: window.scrollY !== field.searchEditY,
+        value: edit.value,
+        scrolled: window.scrollY !== edit.y,
         start: field.selectionStart,
         end: field.selectionEnd,
         direction: field.selectionDirection,
@@ -208,16 +211,13 @@ export const createApp = ViteSSG(
   {
     routes,
     scrollBehavior(to, from, savedPosition) {
-      if (skipInitialScroll) {
-        skipInitialScroll = false
-        return false
-      }
+      if (from === START_LOCATION && editedEntries.has(to)) return false
       if (savedPosition) return savedPosition
       return to.hash ? { el: to.hash, top: 110 } : { top: 0 }
     }
   },
   ({ app, head, router, isClient }) => {
-    preserveMountState(app, isClient)
+    preserveMountState(app, isClient, router)
     app.use(trackingPlugin)
 
     const i18n = createI18n({
