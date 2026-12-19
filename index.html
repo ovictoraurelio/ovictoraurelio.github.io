@@ -33,7 +33,9 @@
     <script>
       if (
         ['/', '/home'].includes(location.pathname) &&
-        /^#project-[a-z0-9-]{1,64}$/.test(location.hash)
+        (/^#project-[a-z0-9-]{1,64}$/.test(location.hash) ||
+          (location.hash === '#projects' &&
+            new URLSearchParams(location.search).get('projectSearch')?.trim()))
       ) {
         const entry = document.currentScript
         const controller = new AbortController()
@@ -45,6 +47,15 @@
         const cancel = (event) => {
           if (event.type === 'keydown' && event.getModifierState(event.key)) return
           arrival.cancelled = true
+          // Replacing the static catalog can also erase the native Tab origin.
+          // Pointer events can precede a focus change or target non-focusable text.
+          const target = event.type === 'pointerdown' || event.type === 'click'
+            ? event.target
+            : document.activeElement
+          arrival.inCatalog = entry.isConnected && location.hash === '#projects' &&
+            performance.getEntriesByType('navigation')[0]?.type === 'navigate' &&
+            (Boolean(target?.closest?.('#projects')) ||
+              (event.type === 'wheel' && document.activeElement === document.body))
           // Until Vue consumes the marker, a new navigation can supersede input.
           if (!entry.isConnected) controller.abort()
         }

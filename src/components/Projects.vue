@@ -1,6 +1,6 @@
 <template>
   <section
-    id="projects"
+    :id="pendingAnchor === 'projects' ? null : 'projects'"
     class="projects-section"
     aria-labelledby="projects-title">
     <div class="section site-shell">
@@ -360,6 +360,27 @@ export default {
       if (url.href !== window.location.href)
         window.history.replaceState(window.history.state, '', url.href)
     },
+    deferAnchor(id) {
+      // Keep the browser from following a superseded fragment during mount.
+      this.pendingAnchor = id
+      requestAnimationFrame(() => {
+        this.pendingAnchor = null
+      })
+    },
+    focusArrival(target, hash, cancelled) {
+      if (
+        window.location.hash !== hash ||
+        cancelled ||
+        document.activeElement !== document.body
+      )
+        return false
+      // Restore the starting point for Tab without focusing an input or link.
+      if (document.hasFocus()) {
+        target.setAttribute('tabindex', '-1')
+        target.focus({ preventScroll: true, focusVisible: false })
+      }
+      return true
+    },
     async openPermalink(route, preserveSearch = false, arrival = null) {
       this.arrivalController?.abort()
       this.arrivalController = arrival?.controller
@@ -370,6 +391,35 @@ export default {
         (item) => '#' + item.projectId === route.hash
       )
       if (!project) {
+        if (arrival?.cancelled && route.hash === '#projects')
+          this.deferAnchor('projects')
+        if (
+          arrival &&
+          !arrival.traversed &&
+          route.hash === '#projects' &&
+          (arrival.inCatalog ||
+            performance.getEntriesByType('navigation')[0]?.type === 'reload') &&
+          this.normalizedQuery &&
+          this.visibleProjects.length
+        ) {
+          // Let a more specific mount restoration (e.g. a card link) go first.
+          if (arrival.inCatalog) {
+            await this.$nextTick()
+            if (version !== this.permalinkVersion) return
+          }
+          this.permalinkFrame = requestAnimationFrame(() => {
+            arrival.controller.abort()
+            const field = this.$refs.projectSearch?.getBoundingClientRect()
+            // The router may have restored a different section on reload.
+            if (field && field.top >= 0 && field.bottom <= window.innerHeight)
+              this.focusArrival(
+                this.$el,
+                route.hash,
+                arrival.cancelled && !arrival.inCatalog
+              )
+          })
+          return
+        }
         arrival?.controller.abort()
         return
       }
@@ -386,14 +436,7 @@ export default {
       }
       if (!preserveSearch) this.searchQuery = ''
       const hash = '#' + project.projectId
-      if (arrival?.cancelled) {
-        // Keep the browser and router from following a superseded fragment
-        // while the static page is replaced. Restore its ID on the next frame.
-        this.pendingAnchor = project.projectId
-        requestAnimationFrame(() => {
-          this.pendingAnchor = null
-        })
-      }
+      if (arrival?.cancelled) this.deferAnchor(project.projectId)
       this.showAll = true
       this.expandedItems.add(project.projectId)
       await this.$nextTick()
@@ -416,20 +459,7 @@ export default {
         // Let the router finish its own scroll before positioning the card.
         const card = document.getElementById(project.projectId)
         if (!card) return
-        if (arrival) {
-          if (
-            window.location.hash !== hash ||
-            arrival.cancelled ||
-            document.activeElement !== document.body
-          )
-            return
-          // Reload can lose the native starting point for Tab. Keep the action
-          // one Tab away without adding a stop or activating the link.
-          if (document.hasFocus()) {
-            card.setAttribute('tabindex', '-1')
-            card.focus({ preventScroll: true, focusVisible: false })
-          }
-        }
+        if (arrival && !this.focusArrival(card, hash, arrival.cancelled)) return
         card.scrollIntoView({
           block: 'start',
           behavior: 'instant'

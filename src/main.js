@@ -1,4 +1,5 @@
 import { ViteSSG } from 'vite-ssg'
+import { START_LOCATION } from 'vue-router'
 import { createI18n } from 'vue-i18n'
 import { reactive, ref, watch } from 'vue'
 
@@ -180,11 +181,24 @@ const preserveNavigationFocusOnMount = (app, isClient) => {
   }
 }
 
+// The catalog consumes the static marker before the first scrollBehavior.
+let initialArrival =
+  typeof document !== 'undefined' &&
+  document.querySelector('script[data-project-arrival]')?.arrival
+
 export const createApp = ViteSSG(
   App,
   {
     routes,
     scrollBehavior(to, from, savedPosition) {
+      const arrival = initialArrival
+      initialArrival = null
+      if (
+        from === START_LOCATION &&
+        to.hash === '#projects' &&
+        arrival?.cancelled
+      )
+        return false
       if (savedPosition) return savedPosition
       return to.hash ? { el: to.hash, top: 110 } : { top: 0 }
     }
