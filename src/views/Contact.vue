@@ -267,6 +267,7 @@ export default {
   inject: ['hasContactDraft'],
   data() {
     return {
+      footerFocusY: null,
       formData: {
         name: '',
         phone: '',
@@ -292,6 +293,42 @@ export default {
     }
   },
   watch: {
+    isSubmitting(pending, previous, onCleanup) {
+      const link = document.querySelector('.footer-bottom a[href^="/privacy"]')
+      const focusY = this.footerFocusY
+      this.footerFocusY = null
+      if (!link) return
+
+      if (pending) {
+        const controller = new AbortController()
+        const options = { signal: controller.signal }
+        let pointerUsed = false
+        const rememberPosition = ({ relatedTarget }) => {
+          // Returning to the window must not replace the original Tab position.
+          if (!relatedTarget && (pointerUsed || this.footerFocusY !== null)) return
+          this.footerFocusY = link.matches(':focus-visible') ? window.scrollY : null
+        }
+        link.addEventListener('focus', rememberPosition, options)
+        document.addEventListener('pointerdown', () => {
+          pointerUsed = true
+          this.footerFocusY = null
+        }, options)
+        onCleanup(() => controller.abort())
+        return
+      }
+
+      // A hidden tab keeps its active element but loses :focus-visible.
+      if (focusY !== window.scrollY || document.activeElement !== link) return
+
+      // A new status can push a previously visible footer below the viewport.
+      const before = link.getBoundingClientRect()
+      if (before.top < 0 || before.bottom > window.innerHeight) return
+      this.$nextTick(() => {
+        if (document.activeElement !== link) return
+        const bottom = link.getBoundingClientRect().bottom + 7
+        if (bottom > window.innerHeight) window.scrollBy(0, Math.ceil(bottom - window.innerHeight))
+      })
+    },
     hasInput(value) {
       this.hasContactDraft = value
     }

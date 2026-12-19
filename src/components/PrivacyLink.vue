@@ -1,13 +1,13 @@
 <template>
-  <a
-    v-if="newTab || hasContactDraft"
-    class="inline-block"
-    :href="$i18n.locale === 'en' ? '/privacy?lang=en' : '/privacy?lang=pt'"
-    target="_blank"
-    rel="noopener noreferrer">
-    <slot /> ({{ $t('ui.contact.opensInNewTab') }})
-  </a>
-  <RouterLink v-else to="/privacy"><slot /></RouterLink>
+  <RouterLink
+    :to="destination"
+    :class="{ 'inline-block': separate }"
+    :target="separate ? '_blank' : null"
+    :rel="separate ? 'noopener noreferrer' : null">
+    <slot /><template v-if="separate">
+      ({{ $t('ui.contact.opensInNewTab') }})</template
+    >
+  </RouterLink>
 </template>
 
 <script>
@@ -15,6 +15,15 @@ export default {
   inject: ['hasContactDraft'],
   props: {
     newTab: Boolean
+  },
+  computed: {
+    separate() {
+      return this.newTab || this.hasContactDraft
+    },
+    destination() {
+      if (!this.separate) return '/privacy'
+      return this.$i18n.locale === 'en' ? '/privacy?lang=en' : '/privacy?lang=pt'
+    }
   }
 }
 </script>
