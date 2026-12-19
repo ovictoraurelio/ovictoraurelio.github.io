@@ -29,6 +29,40 @@
   </head>
 
   <body>
+    <script data-project-search>
+      if (['/', '/home'].includes(location.pathname)) {
+        // An empty search can be either untouched or deliberately cleared.
+        const controller = new AbortController()
+        const options = { signal: controller.signal }
+        let edit
+        const reset = () => { edit = undefined }
+        document.currentScript.takeEdit = field => {
+          controller.abort()
+          const last = edit
+          reset()
+          if (last?.field === field) return last
+        }
+        const rememberSelection = () => {
+          if (!edit || edit.field.value !== edit.value) return
+          edit.selectionStart = edit.field.selectionStart
+          edit.selectionEnd = edit.field.selectionEnd
+          edit.selectionDirection = edit.field.selectionDirection
+        }
+        window.addEventListener('selectionchange', rememberSelection, options)
+        window.addEventListener('keyup', rememberSelection, options)
+        window.addEventListener('input', (event) => {
+          const field = event.target
+          if (field.id === 'project-search' && event.isTrusted) {
+            if (field === document.activeElement && (event.inputType || !field.value)) {
+              edit = { field, value: field.value, y: window.scrollY }
+              rememberSelection()
+            } else reset()
+          }
+        }, options)
+        window.addEventListener('popstate', reset, options)
+        window.addEventListener('hashchange', reset, options)
+      }
+    </script>
     <div id="app"></div>
     <script type="module" src="/src/main.js"></script>
   </body>

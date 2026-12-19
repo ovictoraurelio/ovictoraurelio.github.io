@@ -1,4 +1,5 @@
 import { ViteSSG } from 'vite-ssg'
+import { START_LOCATION } from 'vue-router'
 import { createI18n } from 'vue-i18n'
 import { reactive, ref, watch } from 'vue'
 
@@ -141,7 +142,15 @@ const globalState = reactive({
   openSite: false
 })
 
-const preserveNavigationFocusOnMount = (app, isClient) => {
+const editedEntries = new WeakSet()
+
+const preserveMountState = (app, isClient, router) => {
+  let searchEdit = null
+  app.provide('takeProjectSearchEdit', () => {
+    const edit = searchEdit
+    searchEdit = null
+    return edit
+  })
   let pending = null
   app.provide('takeNavigationMountFocus', () => {
     const request = pending
@@ -154,6 +163,23 @@ const preserveNavigationFocusOnMount = (app, isClient) => {
   app.mount = (...args) => {
     app.mount = mount
     const active = document.activeElement
+    const field = document.getElementById('project-search')
+    const entry = document.querySelector('script[data-project-search]')
+    const edit = entry?.takeEdit?.(field)
+    if (edit) {
+      editedEntries.add(router.currentRoute.value)
+      const rect = field.getBoundingClientRect()
+      const selection = field.value === edit.value ? field : edit
+      searchEdit = {
+        value: edit.value,
+        scrolled: window.scrollY !== edit.y,
+        start: selection.selectionStart,
+        end: selection.selectionEnd,
+        direction: selection.selectionDirection,
+        focused:
+          active === field && rect.top >= 0 && rect.bottom <= window.innerHeight
+      }
+    }
     const selector = [
       '.brand',
       '.main-nav a[href="/#about"]',
@@ -176,6 +202,7 @@ const preserveNavigationFocusOnMount = (app, isClient) => {
       return mount(...args)
     } finally {
       pending = null
+      searchEdit = null
     }
   }
 }
@@ -185,12 +212,13 @@ export const createApp = ViteSSG(
   {
     routes,
     scrollBehavior(to, from, savedPosition) {
+      if (from === START_LOCATION && editedEntries.has(to)) return false
       if (savedPosition) return savedPosition
       return to.hash ? { el: to.hash, top: 110 } : { top: 0 }
     }
   },
   ({ app, head, router, isClient }) => {
-    preserveNavigationFocusOnMount(app, isClient)
+    preserveMountState(app, isClient, router)
     app.use(trackingPlugin)
 
     const i18n = createI18n({

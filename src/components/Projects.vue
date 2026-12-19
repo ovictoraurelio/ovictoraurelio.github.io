@@ -236,6 +236,7 @@ const normalizeSearch = (text) =>
 
 export default {
   components: { AppIcon },
+  inject: ['takeProjectSearchEdit'],
   data: () => ({
     expandedItems: new Set(),
     showAll: false,
@@ -300,8 +301,14 @@ export default {
     }
   },
   mounted() {
-    this.searchQuery = readProjectSearch(window.location.search)
-    this.openPermalink(this.$route, true)
+    const edit = this.takeProjectSearchEdit()
+    if (edit) {
+      this.searchQuery = limitProjectSearch(edit.value)
+      this.$nextTick(() => this.restoreSearchEdit(edit))
+    } else {
+      this.searchQuery = readProjectSearch(window.location.search)
+      this.openPermalink(this.$route, true)
+    }
     this.syncSearchUrl()
     window.addEventListener('popstate', this.restoreSearchHistory)
     this.removeSearchHook = this.$router.beforeEach(() => {
@@ -343,6 +350,104 @@ export default {
     cancelAnimationFrame(this.permalinkFrame)
   },
   methods: {
+    restoreSearchEdit(edit) {
+      const route = this.$route
+      const rawHash = window.location.hash
+      const anchor = route.hash && document.getElementById(route.hash.slice(1))
+      if (!anchor || document.readyState === 'complete') {
+        this.focusSearchEdit(edit)
+        return
+      }
+
+      // Native fragment navigation follows DOMContentLoaded. Keep its target
+      // available, then restore the edit unless a newer action took precedence.
+      const active = document.activeElement
+      const y = window.scrollY
+      const controller = new AbortController()
+      const options = { signal: controller.signal, capture: true }
+      const cancel = () => controller.abort()
+      const restore = () => {
+        if (controller.signal.aborted) return
+        cancel()
+        if (
+          !this.$refs.projectSearch ||
+          this.$route !== route ||
+          window.location.hash !== rawHash ||
+          (document.activeElement !== document.body &&
+            document.activeElement !== anchor)
+        )
+          return
+        if (window.scrollY !== y)
+          window.scrollTo({ top: y, behavior: 'instant' })
+        if (
+          active !== document.body &&
+          active.isConnected &&
+          document.hasFocus()
+        )
+          active.focus({ preventScroll: true })
+        else this.focusSearchEdit(edit, anchor)
+      }
+      // A printable key can arrive before the first scroll, frame or load.
+      // Let the browser insert it in the original selection.
+      const onKey = (event) => {
+        if (event.key === 'Shift') return
+        if (
+          edit.focused &&
+          event.isTrusted &&
+          !event.isComposing &&
+          !event.ctrlKey &&
+          !event.metaKey &&
+          !event.altKey &&
+          event.key.length === 1
+        )
+          restore()
+        else cancel()
+      }
+      window.addEventListener('keydown', onKey, options)
+      for (const type of [
+        'pointerdown',
+        'wheel',
+        'click',
+        'popstate',
+        'hashchange'
+      ])
+        window.addEventListener(type, cancel, options)
+      document.addEventListener(
+        'DOMContentLoaded',
+        () => {
+          window.addEventListener('scroll', restore, options)
+          requestAnimationFrame(restore)
+        },
+        options
+      )
+      window.addEventListener('load', restore, options)
+    },
+    focusSearchEdit({ focused, scrolled, start, end, direction }, anchor) {
+      const field = this.$refs.projectSearch
+      if (
+        !focused ||
+        !field ||
+        (document.activeElement !== document.body &&
+          document.activeElement !== anchor) ||
+        !document.hasFocus()
+      )
+        return
+      // Locale and collapsed sections can move the editor behind fixed UI.
+      const rect = field.getBoundingClientRect()
+      const header = document.querySelector('.site-header')
+      const banner = document.querySelector('.cookie-consent-banner')
+      const top = header?.getBoundingClientRect().bottom || 0
+      const bottom = banner?.getBoundingClientRect().top ?? window.innerHeight
+      if (rect.top < top + 8 || rect.bottom > bottom - 8) {
+        if (scrolled) return
+        window.scrollBy({
+          top: rect.top + (rect.height - top - bottom) / 2,
+          behavior: 'instant'
+        })
+      }
+      field.focus({ preventScroll: true })
+      field.setSelectionRange(start, end, direction)
+    },
     restoreSearchHistory() {
       this.restoringSearch = true
     },
