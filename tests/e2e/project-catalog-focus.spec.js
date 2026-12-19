@@ -1,0 +1,233 @@
+const { test, expect } = require('@playwright/test')
+
+async function checkFocus(control) {
+  await expect(control).toBeFocused()
+  const visible = await control.evaluate(async el => {
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    const rect = el.getBoundingClientRect()
+    const style = getComputedStyle(el)
+    const ring = parseFloat(style.outlineOffset) + parseFloat(style.outlineWidth)
+    const banner = document.querySelector('.cookie-consent-banner')?.getBoundingClientRect()
+    const header = document.querySelector('header').getBoundingClientRect()
+    const clear = !banner || rect.bottom + ring <= banner.top ||
+      rect.right + ring <= banner.left || rect.left - ring >= banner.right
+    return document.activeElement === el && el.matches(':focus-visible') &&
+      style.outlineStyle !== 'none' && rect.top - ring >= header.bottom &&
+      rect.bottom + ring <= innerHeight && rect.left - ring >= 0 &&
+      rect.right + ring <= innerWidth && clear &&
+      [0.15, 0.5, 0.85].every(x => el.contains(document.elementFromPoint(
+        rect.left + rect.width * x, rect.top + rect.height / 2
+      )))
+  })
+  expect(visible, control.toString()).toBe(true)
+}
+
+for (const locale of ['pt-BR', 'en-US']) {
+  for (const [width, height] of [[320, 568], [390, 844], [1366, 900]]) {
+    for (const open of [true, false]) {
+      test(`catálogo sem filtro em ${locale}, ${width}px, aviso ${open ? 'aberto' : 'fechado'}`, async ({ browser, baseURL }) => {
+        const context = await browser.newContext({
+          locale, viewport: { width, height }, serviceWorkers: 'block'
+        })
+        try {
+          await context.routeWebSocket('**/*', socket => socket.close())
+          await context.route('**/*', route => {
+            const req = route.request()
+            return new URL(req.url()).origin === new URL(baseURL).origin && req.method() === 'GET'
+              ? route.continue() : route.abort()
+          })
+          const page = await context.newPage()
+          const key = button => page.keyboard.press(button)
+          await page.goto(baseURL)
+          const notice = page.locator('.cookie-consent-banner')
+          await expect(notice).toBeVisible()
+          if (!open) await notice.locator('.cookie-close').click()
+          const search = page.getByRole('searchbox')
+          for (let i = 0; i < 80 && !await page.locator('#project-search:focus').count(); i++)
+            await key('Tab')
+          await checkFocus(search)
+          const actions = page.locator('.project-actions > *')
+          const more = page.locator('.projects-more button')
+          const walk = async (count, reverse = false) => {
+            await expect(actions).toHaveCount(count)
+            for (let i = 0; i < count; i++) {
+              await key(reverse ? 'Shift+Tab' : 'Tab')
+              await checkFocus(actions.nth(reverse ? count - 1 - i : i))
+            }
+          }
+          await walk(6)
+          await key('Tab')
+          await checkFocus(more)
+          await key('Enter')
+          await expect(more).toHaveAttribute('aria-expanded', 'true')
+          // Reach the same starting point whether expansion kept focus or moved it.
+          for (let i = 0; i < 23 && !await page.locator('.projects-more button:focus').count(); i++)
+            await key('Tab')
+          await expect(more).toBeFocused()
+          await walk(22, true)
+          await key('Shift+Tab')
+          await checkFocus(search)
+          await walk(22)
+          await key('Tab')
+          await checkFocus(more)
+          await key('Space')
+          await expect(more).toHaveAttribute('aria-expanded', 'false')
+          await key('Tab')
+          await checkFocus(page.locator('.tools-details summary'))
+          await key('Shift+Tab')
+          await checkFocus(more)
+          await key('Enter')
+          await expect(actions).toHaveCount(22)
+          await expect(notice).toHaveCount(open ? 1 : 0)
+        } finally {
+          await context.close()
+        }
+      })
+    }
+  }
+}
+
+for (const locale of ['pt-BR', 'en-US']) {
+  for (const [width, height] of [[568, 320], [640, 440]]) {
+    test.describe(`busca após a trajetória em ${locale}, ${width}x${height}`, () => {
+      test.use({ locale, viewport: { width, height }, serviceWorkers: 'block' })
+
+      test('mantém o foco visível na ida e na volta com o aviso aberto', async ({ page, context, baseURL }) => {
+        await context.routeWebSocket('**/*', socket => socket.close())
+        await context.route('**/*', route => {
+          const req = route.request()
+          return new URL(req.url()).origin === new URL(baseURL).origin && req.method() === 'GET'
+            ? route.continue() : route.abort()
+        })
+        await page.goto(baseURL)
+        await expect(page.locator('.cookie-consent-banner')).toBeVisible()
+        const key = value => page.keyboard.press(value)
+        const toggle = page.locator('.timeline button')
+        const search = page.getByRole('searchbox')
+        for (const expanded of [false, true]) {
+          if (expanded) await key('Enter')
+          await expect(toggle).toHaveAttribute('aria-expanded', String(expanded))
+          for (let i = 0; i < 40 && !await page.locator('.timeline button:focus').count(); i++)
+            await key('Tab')
+          await expect(toggle).toBeFocused()
+          await key('Tab')
+          await checkFocus(search)
+          await key('Shift+Tab')
+          await expect(toggle).toBeFocused()
+        }
+        await key('Tab')
+        await page.keyboard.type('Energia Consumida')
+        await checkFocus(search)
+        const buttons = page.locator('.project-search-controls button')
+        const card = page.locator('#project-energia-consumida')
+        const path = [search, buttons.first(), buttons.last(), card.locator('.project-actions a'), card.locator('.project-details-toggle')]
+        for (const control of path.slice(1)) {
+          await key('Tab')
+          await checkFocus(control)
+        }
+        for (const control of path.slice(0, -1).reverse()) {
+          await key('Shift+Tab')
+          await checkFocus(control)
+        }
+        await expect(search).toHaveValue('Energia Consumida')
+        await expect(page.locator('.cookie-consent-banner')).toBeVisible()
+      })
+    })
+  }
+}
+
+for (const locale of ['pt-BR', 'en-US']) {
+  for (const shared of [false, true]) {
+    test.describe(`edição em paisagem, ${locale}, ${shared ? 'link' : 'trajetória'}`, () => {
+      test.use({ locale, viewport: { width: 568, height: 320 }, hasTouch: true, serviceWorkers: 'block' })
+
+      test('mantém rótulo, área de edição e ações ao alcance', async ({ page, context, baseURL }) => {
+        await context.routeWebSocket('**/*', socket => socket.close())
+        await context.route('**/*', route => {
+          const request = route.request()
+          return new URL(request.url()).origin === new URL(baseURL).origin && request.method() === 'GET'
+            ? route.continue() : route.abort()
+        })
+        await context.addInitScript(() => {
+          window.searchWrites = []
+          window.recordSearchCopy = async text => { window.searchWrites.push(text) }
+          Object.defineProperty(navigator, 'clipboard', {
+            value: Object.freeze({ writeText: window.recordSearchCopy })
+          })
+        })
+        await page.goto(shared ? '/?projectSearch=Nutri%C3%A7%C3%A3o+Total#projects' : '/')
+        await expect(page.locator('.cookie-consent-banner')).toBeVisible()
+        const key = value => page.keyboard.press(value)
+        const pt = locale === 'pt-BR'
+        const field = page.getByRole('searchbox', { name: pt ? 'Buscar projetos' : 'Search projects' })
+        const buttons = page.locator('.project-search-controls button')
+        const editor = async () => {
+          await checkFocus(field)
+          const { readable, width } = await field.evaluate(input => {
+            const label = input.labels[0]
+            const text = document.createRange()
+            text.selectNodeContents(label)
+            const r = text.getBoundingClientRect()
+            const css = getComputedStyle(input)
+            return {
+              readable: r.top >= document.querySelector('header').getBoundingClientRect().bottom &&
+                r.bottom <= document.querySelector('.cookie-consent-banner').getBoundingClientRect().top &&
+                label.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)),
+              width: input.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight)
+            }
+          })
+          expect.soft(readable, 'rótulo visível').toBe(true)
+          expect.soft(width).toBeGreaterThanOrEqual(await field.inputValue() ? (pt ? 362 : 212) : 498)
+        }
+        if (!shared) {
+          for (let i = 0; i < 40 && !await page.locator('.timeline button:focus').count(); i++)
+            await key('Tab')
+          await expect(page.locator('.timeline button')).toBeFocused()
+        }
+        await key('Tab')
+        await editor()
+        await expect(field).toHaveValue(shared ? 'Nutrição Total' : '')
+        await page.keyboard.type('CEP')
+        await expect(field).toHaveValue('CEP')
+        await editor()
+        await key('Tab')
+        await checkFocus(buttons.first())
+        await key('Shift+Tab')
+        await editor()
+        const tapCenter = async button => {
+          const point = await button.evaluate(el => {
+            const r = el.getBoundingClientRect()
+            const x = r.x + r.width / 2
+            const y = r.y + r.height / 2
+            return { x, y, hit: el.contains(document.elementFromPoint(x, y)) }
+          })
+          expect(point.hit, 'centro da ação livre para toque').toBe(true)
+          await page.touchscreen.tap(point.x, point.y)
+        }
+        const writes = () => page.evaluate(() => window.searchWrites)
+        expect(await page.evaluate(() => typeof window.recordSearchCopy === 'function' &&
+          navigator.clipboard.writeText === window.recordSearchCopy)).toBe(true)
+        expect(await writes()).toEqual([])
+        const url = 'https://victoraurelio.com/?projectSearch=CEP' + (shared ? '#projects' : '')
+        // In Portuguese the copy button already wraps below the visible row.
+        if (!pt) {
+          await tapCenter(buttons.last())
+          expect(await writes()).toEqual([url])
+        }
+        await tapCenter(buttons.first())
+        await expect(field).toHaveValue('')
+        await expect(field).toBeFocused()
+        expect(await writes()).toEqual(pt ? [] : [url])
+        await page.keyboard.type('CEP')
+        await expect(field).toHaveValue('CEP')
+        await editor()
+        const before = await field.boundingBox()
+        await tapCenter(page.locator('.cookie-close'))
+        await expect(page.locator('.cookie-consent-banner')).toHaveCount(0)
+        expect(await field.boundingBox()).toEqual(before)
+        await expect(field).toHaveValue('CEP')
+        expect(await writes()).toEqual(pt ? [] : [url])
+      })
+    })
+  }
+}
