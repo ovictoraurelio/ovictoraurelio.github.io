@@ -97,6 +97,50 @@ const expectPageIdentity = async (page) => {
   await expect(page.locator('meta[name="twitter:url"]')).toHaveAttribute('content', publicOrigin + '/')
 }
 
+for (const [name, path, selector, key] of [
+  ['projeto', '/#project-energia-consumida', target + ' .project-copy', 'Enter'],
+  ['busca', '/?projectSearch=MATLAB#projects', '.project-search-controls button:last-child', 'Space']
+]) {
+  test(`cópia de ${name} mantém foco e bloqueia repetição até a recusa tardia`, async ({ page }) => {
+    await prepare(page)
+    await page.addInitScript(() => {
+      window.writes = []
+      Object.defineProperty(navigator, 'clipboard', {
+        value: {
+          writeText: url => new Promise((resolve, reject) => {
+            window.writes.push(url)
+            window.deny = () => reject(new DOMException('Denied', 'NotAllowedError'))
+          })
+        }
+      })
+    })
+    await page.goto(path)
+    const copy = page.locator(selector)
+    await copy.focus()
+    await page.keyboard.press('Shift+Tab')
+    await page.keyboard.press('Tab')
+    await expect(copy).toBeFocused()
+    await page.keyboard.press(key)
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+    await expect(copy).toBeDisabled()
+    expect(await copy.evaluate(button => button.matches(':focus-visible'))).toBe(true)
+    await expect(copy).toBeFocused()
+    await expect(page.locator('.project-copy-status')).toHaveCount(0)
+    await page.keyboard.press('Enter')
+    await page.keyboard.press('Space')
+    await copy.evaluate(button => button.click())
+    expect(await page.evaluate(() => window.writes)).toEqual([publicOrigin + path])
+    await page.evaluate(() => window.deny())
+    await expect(page.locator('.project-copy-status')).toHaveText(labels.pt.error)
+    await expect(copy).toBeEnabled()
+    await expect(copy).toBeFocused()
+    await page.keyboard.press('Tab')
+    const manual = page.locator('.project-link-input')
+    await expect(manual).toBeFocused()
+    expect(await manual.evaluate(input => input.value.slice(input.selectionStart, input.selectionEnd))).toBe(publicOrigin + path)
+  })
+}
+
 for (const locale of ['pt', 'en']) {
   test(`onze identidades, aliases e ordem independentes do idioma (${locale})`, async ({ page }) => {
     await prepare(page, locale)

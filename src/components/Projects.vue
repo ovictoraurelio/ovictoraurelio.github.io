@@ -34,7 +34,9 @@
             v-if="normalizedQuery"
             class="button button-outline"
             type="button"
-            :disabled="copyFeedback.status === 'pending'"
+            v-bind="copyButtonState('search')"
+            @focus="focusedCopy = 'search'"
+            @blur="focusedCopy = null"
             @click="copySearchLink">
             {{ $t('ui.projects.copySearchLink') }}
           </button>
@@ -140,7 +142,9 @@
                 class="text-link project-copy"
                 type="button"
                 :aria-label="$t('ui.projects.copyLink') + ': ' + project.title"
-                :disabled="copyFeedback.status === 'pending'"
+                v-bind="copyButtonState(project.projectId)"
+                @focus="focusedCopy = project.projectId"
+                @blur="focusedCopy = null"
                 @click="copyProjectLink(project)">
                 {{ $t('ui.projects.copyLink') }}
               </button>
@@ -241,6 +245,7 @@ export default {
     showAll: false,
     searchQuery: '',
     searchLimit: PROJECT_SEARCH_LIMIT,
+    focusedCopy: null,
     restoringSearch: false,
     copyFeedback: {},
     copyVersion: 0,
@@ -386,6 +391,13 @@ export default {
         })
       })
     },
+    copyButtonState(id) {
+      if (this.copyFeedback.status !== 'pending') return {}
+      // Native disabled blurs the active button before the clipboard settles.
+      return this.focusedCopy === id
+        ? { 'aria-disabled': 'true' }
+        : { disabled: true }
+    },
     async copyProjectLink(project) {
       await this.copyLink(
         publicProjectUrl({ hash: '#' + project.projectId }),
@@ -400,6 +412,7 @@ export default {
       )
     },
     async copyLink(url, projectId) {
+      if (this.copyFeedback.status === 'pending') return
       const version = ++this.copyVersion
       this.copyFeedback = { projectId, status: 'pending', url }
       let status
@@ -437,7 +450,9 @@ export default {
   text-align: left;
   scroll-margin-block: 120px 80px;
 }
-.project-copy:disabled {
+.project-copy:disabled,
+.project-copy[aria-disabled='true'],
+.project-search-controls button[aria-disabled='true'] {
   opacity: 0.6;
   cursor: wait;
 }
