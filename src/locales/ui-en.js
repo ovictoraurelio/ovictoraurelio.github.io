@@ -168,6 +168,7 @@ export default {
     description:
       'Tell me about your idea, project or opportunity. I’d love to hear about it.',
     direct: 'Prefer to reach out directly?',
+    calendarNewTab: 'opens in a new tab',
     meeting: 'Make time for a conversation',
     meetingDescription: 'Find a time on my calendar.',
     privacy: 'Your details will be used to reply to your message.',

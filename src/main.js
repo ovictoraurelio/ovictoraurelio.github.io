@@ -49,6 +49,14 @@ const getBrowserLocale = () => {
     return DEFAULT_LOCALE
   }
 
+  // A separate calendar tab cannot rely on access to the saved preference.
+  if (window.location.pathname === '/calendar') {
+    const languages = new URLSearchParams(window.location.search).getAll('lang')
+    if (languages.length === 1 && SUPPORTED_LOCALES.has(languages[0])) {
+      return languages[0]
+    }
+  }
+
   try {
     const preferredLocale = localStorage.getItem('preferredLocale')
     if (SUPPORTED_LOCALES.has(preferredLocale)) return preferredLocale
