@@ -1,7 +1,7 @@
 <template>
   <footer class="site-footer">
     <div class="site-shell">
-      <div class="footer-top">
+      <div class="footer-top" @focusin="keepCalendarLinkVisible">
         <div>
           <RouterLink class="brand" to="/"
             ><span class="brand-mark" aria-hidden="true">va<span>.</span></span
@@ -40,6 +40,66 @@ export default {
       { name: 'GitHub', link: 'https://github.com/ovictoraurelio' },
       { name: 'Instagram', link: 'https://instagram.com/ovictoraurelio' }
     ]
-  })
+  }),
+  methods: {
+    keepCalendarLinkVisible({ target }) {
+      const main = document.getElementById('main-content')
+      if (!main?.querySelector('.calendar-panel')) return
+      try {
+        if (!target.matches('a:focus-visible')) return
+      } catch (error) {
+        if (error.name === 'SyntaxError') return
+        throw error
+      }
+
+      // Anchor the viewport to the footer while the embed changes height.
+      // Restore normal anchoring as soon as the reader scrolls away.
+      const controller = new AbortController()
+      const stop = () => {
+        main.style.removeProperty('overflow-anchor')
+        controller.abort()
+      }
+      main.style.overflowAnchor = 'none'
+      const options = { signal: controller.signal, passive: true }
+      target.addEventListener('blur', stop, options)
+      // Native anchoring can change scrollY without moving the focused link.
+      let top = target.getBoundingClientRect().top
+      window.addEventListener(
+        'scroll',
+        () => {
+          const rect = target.getBoundingClientRect()
+          if (Math.abs(rect.top - top) <= 1) return
+
+          // Keep the link anchored while scrolling toward the footer, even in steps.
+          if (rect.top < top) {
+            const page = document.documentElement
+            const style = getComputedStyle(target)
+            const ring =
+              parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset)
+            const header = document
+              .querySelector('.site-header')
+              ?.getBoundingClientRect()
+            const notice = document
+              .querySelector('.cookie-consent-banner')
+              ?.getBoundingClientRect()
+            if (
+              rect.top - ring >= (header?.bottom ?? 0) &&
+              rect.bottom + ring <= page.clientHeight &&
+              rect.left >= ring &&
+              rect.right + ring <= page.clientWidth &&
+              (!notice ||
+                rect.left - ring >= notice.right ||
+                rect.bottom + ring <= notice.top)
+            ) {
+              top = rect.top
+              return
+            }
+          }
+          stop()
+        },
+        options
+      )
+    }
+  }
 }
 </script>
