@@ -201,9 +201,16 @@ const preserveProjectLinkFocusOnMount = (app, isClient) => {
       active.getClientRects().length &&
       document.hasFocus()
     ) {
-      const href = window.location.href
+      let href = window.location.href
       let cancelled = false
       const cancel = () => { cancelled = true }
+      const keyboardIntent = (event) => {
+        if (
+          ['Shift', 'Control', 'Alt', 'Meta'].includes(event.key) &&
+          event.getModifierState(event.key)
+        ) return
+        cancel()
+      }
       const changedFocus = (event) => {
         if (event.target !== active) cancel()
       }
@@ -212,7 +219,7 @@ const preserveProjectLinkFocusOnMount = (app, isClient) => {
       }
       const listeners = [
         [document, 'focusin', changedFocus],
-        [document, 'keydown', cancel],
+        [document, 'keydown', keyboardIntent],
         [document, 'pointerdown', cancel],
         [document, 'click', cancel],
         [document, 'wheel', cancel],
@@ -228,6 +235,10 @@ const preserveProjectLinkFocusOnMount = (app, isClient) => {
       )
       pending = {
         projectId: card.id,
+        acceptSearchNormalization: (before, after) => {
+          if (!cancelled && before === href && window.location.href === after)
+            href = after
+        },
         wasLost: () =>
           !cancelled &&
           window.location.href === href &&

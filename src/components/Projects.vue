@@ -301,10 +301,11 @@ export default {
     }
   },
   mounted() {
-    this.restoreMountLinkFocus(this.takeProjectLinkMountFocus())
+    const mountFocus = this.takeProjectLinkMountFocus()
+    this.restoreMountLinkFocus(mountFocus)
     this.searchQuery = readProjectSearch(window.location.search)
     this.openPermalink(this.$route, true)
-    this.syncSearchUrl()
+    this.syncSearchUrl(mountFocus)
     window.addEventListener('popstate', this.restoreSearchHistory)
     this.removeSearchHook = this.$router.beforeEach(() => {
       const current =
@@ -372,14 +373,18 @@ export default {
     restoreSearchHistory() {
       this.restoringSearch = true
     },
-    syncSearchUrl() {
-      const url = new URL(window.location.href)
+    syncSearchUrl(mountFocus) {
+      const before = window.location.href
+      const url = new URL(before)
       if (!['/', '/home'].includes(url.pathname)) return
       if (this.normalizedQuery)
         url.searchParams.set(PROJECT_SEARCH_PARAM, this.searchQuery)
       else url.searchParams.delete(PROJECT_SEARCH_PARAM)
-      if (url.href !== window.location.href)
+      if (url.href !== before) {
         window.history.replaceState(window.history.state, '', url.href)
+        if (this.visibleProjects.some(item => item.projectId === mountFocus?.projectId))
+          mountFocus.acceptSearchNormalization(before, url.href)
+      }
     },
     async openPermalink(route, preserveSearch = false) {
       const version = ++this.permalinkVersion
