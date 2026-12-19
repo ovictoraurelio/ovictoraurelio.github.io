@@ -46,39 +46,37 @@
             {{ $t('ui.calendar.change') }}<AppIcon name="close" />
           </button>
         </div>
-        <div v-if="status !== 'ready'" class="calendar-state" role="status">
-          <AppIcon name="clock" />
-          <p>
-            {{
-              $t(
-                status === 'loading'
-                  ? 'ui.calendar.loading'
-                  : status === 'error'
-                  ? 'ui.calendar.unavailable'
-                  : 'ui.calendar.select'
-              )
-            }}
-          </p>
-          <a
-            v-if="status === 'error' && selectedLink"
-            class="button button-outline"
-            :href="selectedLink.url"
-            target="_blank"
-            rel="noopener noreferrer"
-            >{{ $t('ui.calendar.open') }}<AppIcon name="external"
-          /></a>
-        </div>
         <div
           id="roam-booking"
           class="calendar-embed"
           :class="{ 'embed-loading': status !== 'ready' }"
           :aria-busy="status === 'loading'"></div>
-        <div
-          v-if="selectedLink && status !== 'error'"
-          class="calendar-fallback-link">
-          <a :href="selectedLink.url" target="_blank" rel="noopener noreferrer"
-            >{{ $t('ui.calendar.open') }}<AppIcon name="external"
-          /></a>
+        <div :role="status !== 'ready' ? 'status' : null">
+          <div v-if="status !== 'ready'" class="calendar-state">
+            <AppIcon name="clock" />
+            <p>
+              {{
+                $t(
+                  status === 'loading'
+                    ? 'ui.calendar.loading'
+                    : status === 'error'
+                    ? 'ui.calendar.unavailable'
+                    : 'ui.calendar.select'
+                )
+              }}
+            </p>
+          </div>
+          <div class="calendar-fallback-link">
+            <a
+              ref="directLink"
+              :class="{ 'button button-outline': status === 'error' }"
+              :href="selectedLink.url"
+              target="_blank"
+              rel="noopener noreferrer"
+              @focus="followDirectLink = true"
+              >{{ $t('ui.calendar.open') }}<AppIcon name="external"
+            /></a>
+          </div>
         </div>
       </div>
     </div>
@@ -87,6 +85,23 @@
 
 <script>
 import AppIcon from '../components/AppIcon.vue'
+
+const linkIsVisible = (link) => {
+  const rect = link.getBoundingClientRect()
+  const style = getComputedStyle(link)
+  const ring = parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset)
+  const header = document.querySelector('.site-header')?.getBoundingClientRect()
+  const notice = document
+    .querySelector('.cookie-consent-banner')
+    ?.getBoundingClientRect()
+  return (
+    rect.top - ring >= (header?.bottom ?? 0) &&
+    rect.bottom + ring <= window.innerHeight &&
+    (!notice ||
+      rect.left - ring >= notice.right ||
+      rect.bottom + ring <= notice.top)
+  )
+}
 
 const ROAM_SCRIPT_ID = 'roam-lobby-embed-script'
 const ROAM_SCRIPT_SRC = 'https://ro.am/lobbylinks/embed.js'
@@ -134,6 +149,7 @@ export default {
     status: 'idle',
     selectionVersion: 0,
     embedTimeout: null,
+    followDirectLink: false,
     roamLinks: [
       {
         id: 'roam-30min',
@@ -192,6 +208,33 @@ export default {
         if (version === this.selectionVersion && this.status === 'loading')
           this.status = 'error'
       }, 8000)
+      let linkCheckPending = false
+      const showEmbed = (height) => {
+        if (version !== this.selectionVersion) return
+        const directLink = this.$refs.directLink
+        // Measure once before a burst of resizes. Intermediate heights can
+        // hide the link before Vue has a chance to restore its position.
+        if (
+          !linkCheckPending &&
+          (!directLink.matches(':focus-visible') || !linkIsVisible(directLink))
+        )
+          this.followDirectLink = false
+        if (Number.isFinite(Number(height)) && Number(height) > 0)
+          parentElement.style.height = Number(height) + 'px'
+        clearTimeout(this.embedTimeout)
+        this.status = 'ready'
+        if (!this.followDirectLink || linkCheckPending) return
+        linkCheckPending = true
+        this.$nextTick(() => {
+          linkCheckPending = false
+          if (
+            version === this.selectionVersion &&
+            directLink.matches(':focus-visible') &&
+            !linkIsVisible(directLink)
+          )
+            directLink.scrollIntoView({ block: 'center' })
+        })
+      }
       try {
         window.Roam.initLobbyEmbed({
           url: link.url,
@@ -199,25 +242,11 @@ export default {
           lobbyConfiguration: 'booking_only',
           accentColor: '#536346',
           theme: 'light',
-          onSizeChange: (_width, height) => {
-            if (version !== this.selectionVersion) return
-            if (Number.isFinite(Number(height)) && Number(height) > 0)
-              parentElement.style.height = Number(height) + 'px'
-            clearTimeout(this.embedTimeout)
-            this.status = 'ready'
-          }
+          onSizeChange: (_width, height) => showEmbed(height)
         })
         const iframe = parentElement.querySelector('iframe')
         if (iframe)
-          iframe.addEventListener(
-            'load',
-            () => {
-              if (version !== this.selectionVersion) return
-              clearTimeout(this.embedTimeout)
-              this.status = 'ready'
-            },
-            { once: true }
-          )
+          iframe.addEventListener('load', () => showEmbed(), { once: true })
       } catch (_error) {
         clearTimeout(this.embedTimeout)
         this.status = 'error'
