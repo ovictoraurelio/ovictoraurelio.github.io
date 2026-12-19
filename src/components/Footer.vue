@@ -63,11 +63,42 @@ export default {
       const options = { signal: controller.signal, passive: true }
       target.addEventListener('blur', stop, options)
       // Native anchoring can change scrollY without moving the focused link.
-      const top = target.getBoundingClientRect().top
+      let top = target.getBoundingClientRect().top
       window.addEventListener(
         'scroll',
         () => {
-          if (Math.abs(target.getBoundingClientRect().top - top) > 1) stop()
+          const rect = target.getBoundingClientRect()
+          if (Math.abs(rect.top - top) <= 1) return
+
+          // Reaching the end can leave the entire focused link in view.
+          const page = document.documentElement
+          if (
+            rect.top < top &&
+            window.scrollY + page.clientHeight >= page.scrollHeight - 1
+          ) {
+            const style = getComputedStyle(target)
+            const ring =
+              parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset)
+            const header = document
+              .querySelector('.site-header')
+              ?.getBoundingClientRect()
+            const notice = document
+              .querySelector('.cookie-consent-banner')
+              ?.getBoundingClientRect()
+            if (
+              rect.top - ring >= (header?.bottom ?? 0) &&
+              rect.bottom + ring <= page.clientHeight &&
+              rect.left >= ring &&
+              rect.right + ring <= page.clientWidth &&
+              (!notice ||
+                rect.left - ring >= notice.right ||
+                rect.bottom + ring <= notice.top)
+            ) {
+              top = rect.top
+              return
+            }
+          }
+          stop()
         },
         options
       )

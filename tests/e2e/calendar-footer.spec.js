@@ -50,7 +50,8 @@ for (const [width, height, locale] of [
       'sem seleção',
       'expansão',
       'perfil em foco',
-      'leitura'
+      'leitura',
+      ...(width === 320 ? ['perfil no fim da página'] : [])
     ]) {
       test(`Marca e perfis com aviso aberto e ${mode}`, async ({
         page,
@@ -92,9 +93,22 @@ for (const [width, height, locale] of [
         await checkLink(brand)
         if (mode !== 'sem seleção') {
           const reading = mode === 'leitura'
-          const profile = mode === 'perfil em foco'
+          const atEnd = mode === 'perfil no fim da página'
+          const profile = mode === 'perfil em foco' || atEnd
           if (reading || profile) {
             await tab()
+            await checkLink(links.first())
+          }
+          if (atEnd) {
+            const start = await page.evaluate(() => scrollY)
+            await page.mouse.move(100, 180)
+            await page.mouse.wheel(0, 430)
+            await page.waitForFunction(
+              (y) =>
+                scrollY > y &&
+                scrollY + innerHeight === document.documentElement.scrollHeight,
+              start
+            )
             await checkLink(links.first())
           }
           if (profile && width === 1440) {
@@ -134,6 +148,12 @@ for (const [width, height, locale] of [
             'false'
           )
           if (!reading) await checkLink(profile ? links.first() : brand)
+          if (atEnd) {
+            // The iframe load can be the last event from the provider.
+            await tab()
+            await checkLink(links.nth(1))
+            return
+          }
           await page.evaluate(() => {
             window.grow()
             return new Promise((resolve) =>
