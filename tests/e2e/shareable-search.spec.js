@@ -351,3 +351,287 @@ for (const locale of ['pt', 'en']) {
     })
   }
 }
+
+const settleCatalog = async (page) => {
+  await expect(page.locator('.site-header')).toHaveClass(/is-enhanced/)
+  await page.evaluate(() => new Promise((resolve) =>
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+  ))
+}
+
+for (const [path, locale, width, height] of [
+  ['/', 'pt', 390, 844],
+  ['/home', 'en', 1366, 900]
+]) {
+  test(`Tab retoma a busca compartilhada visível após recarga em ${path}`, async ({ page }) => {
+    await prepare(page, locale)
+    await page.setViewportSize({ width, height })
+    const url = path + '?keep=a&projectSearch=MATLAB&keep=b#projects'
+    await page.goto(url)
+    const search = page.getByRole('searchbox')
+    for (const reload of [false, true]) {
+      if (reload) await page.reload()
+      await settleCatalog(page)
+      await expect(search).toBeInViewport()
+      await expect(search).not.toBeFocused()
+      await expect(search).toHaveValue('MATLAB')
+      await page.keyboard.press('Tab')
+      expect(await search.evaluate((el) => el.matches(':focus-visible'))).toBe(true)
+      await page.keyboard.press('Tab')
+      await expect(page.locator('.project-search-controls button').first()).toBeFocused()
+      await page.keyboard.press('Shift+Tab')
+      await expect(search).toBeFocused()
+      expect(page.url()).toBe(baseURL + url)
+    }
+  })
+}
+
+test('recarga longe da busca compartilhada preserva o início da página', async ({ page }) => {
+  await prepare(page, 'pt')
+  await page.goto('/?projectSearch=MATLAB#projects')
+  await settleCatalog(page)
+  await expect(page.getByRole('searchbox')).toBeInViewport()
+  await page.mouse.wheel(0, -12000)
+  await expect.poll(() => page.evaluate(() => scrollY)).toBe(0)
+  await page.reload()
+  await settleCatalog(page)
+  expect(await page.evaluate(() => scrollY)).toBe(0)
+  await page.keyboard.press('Tab')
+  await expect(page.locator('.skip-link')).toBeFocused()
+})
+
+for (const phase of ['entrada', 'recarga']) {
+  test(`roda durante a ${phase} da busca tem prioridade sobre a âncora`, async ({ page }) => {
+    await prepare(page, 'pt')
+    await page.setViewportSize({ width: 390, height: 844 })
+    const url = '/?projectSearch=MATLAB#projects'
+    if (phase === 'recarga') {
+      await page.goto(url)
+      await settleCatalog(page)
+      await expect(page.getByRole('searchbox')).toBeInViewport()
+    }
+    let release
+    const gate = new Promise((resolve) => { release = resolve })
+    await page.route(/\/assets\/app\.[^/]+\.js$|\/src\/main\.js$/, async (route) => {
+      await gate
+      await route.fallback()
+    })
+    let position
+    try {
+      if (phase === 'recarga') await page.reload({ waitUntil: 'commit' })
+      else await page.goto(url, { waitUntil: 'commit' })
+      await expect(page.locator('header')).toBeVisible()
+      const start = await page.evaluate(() => scrollY)
+      await page.mouse.wheel(0, start > 800 ? -650 : 650)
+      await expect.poll(() => page.evaluate(() => scrollY)).not.toBe(start)
+      position = await page.evaluate(() => scrollY)
+    } finally {
+      release()
+    }
+    await page.waitForLoadState()
+    await settleCatalog(page)
+    expect(await page.evaluate(() => scrollY)).toBe(position)
+    await expect(page.locator('#projects')).toHaveCount(1)
+    await expect(page.locator('#projects')).not.toBeFocused()
+  })
+}
+
+for (const action of ['Tab', 'wheel']) {
+  test(`Tab continua na busca visível após ${action} no catálogo estático`, async ({ page }) => {
+    await prepare(page, 'pt')
+    await page.setViewportSize({ width: 390, height: 844 })
+    let release
+    const gate = new Promise((resolve) => { release = resolve })
+    await page.route(/\/assets\/app\.[^/]+\.js$|\/src\/main\.js$/, async (route) => {
+      await gate
+      await route.fallback()
+    })
+    const url = '/?projectSearch=Absens&projectSearch=CEP#projects'
+    let position
+    try {
+      await page.goto(url, { waitUntil: 'commit' })
+      const link = page.locator('#project-absens a.text-link')
+      await expect(link).toBeVisible()
+      if (action === 'Tab') {
+        for (let n = 0; n < 40 && !(await link.evaluate(el => el.matches(':focus'))); n++)
+          await page.keyboard.press('Tab')
+        await expect(link).toBeFocused()
+      } else {
+        const distance = await page.locator('#projects').evaluate(el => el.getBoundingClientRect().top - 100)
+        await page.mouse.wheel(0, Math.round(distance))
+        await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(0)
+      }
+      position = await page.evaluate(() => scrollY)
+    } finally {
+      release()
+    }
+    await page.waitForLoadState()
+    await settleCatalog(page)
+    const search = page.getByRole('searchbox')
+    await expect(search).toBeInViewport()
+    await expect(search).toHaveValue('Absens')
+    await expect(search).not.toBeFocused()
+    expect(page.url()).toBe(baseURL + '/?projectSearch=Absens#projects')
+    expect(await page.evaluate(() => scrollY)).toBe(position)
+    await page.keyboard.press('Tab')
+    await expect(search).toBeFocused({ timeout: 1000 })
+  })
+}
+
+test.describe('toque durante a montagem da busca compartilhada', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
+
+  for (const action of ['dica', 'arraste fora da seção']) {
+    test(action, async ({ page }) => {
+      let release
+      const gate = new Promise(resolve => { release = resolve })
+      await page.route(/\/assets\/app\.[^/]+\.js$|\/src\/main\.js$/, async route => {
+        await gate
+        await route.fallback()
+      })
+      const search = page.getByRole('searchbox')
+      let position
+      try {
+        await page.goto('/?projectSearch=MATLAB#projects', { waitUntil: 'commit' })
+        const distance = await page.locator('#projects').evaluate(el => el.getBoundingClientRect().top - 150)
+        await page.mouse.wheel(0, Math.round(distance))
+        await expect(search).toBeInViewport()
+        if (action === 'dica') {
+          await page.locator('#project-search-hint').tap()
+        } else {
+          await search.tap()
+          await expect(search).toBeFocused()
+          const start = await page.evaluate(() => scrollY)
+          expect(await page.evaluate(() => document.elementFromPoint(190, 95).closest('#projects') === null)).toBe(true)
+          // Native touch scrolling cancels the pointer without a trailing click.
+          // Arm before the drag, after the tap. The wheel has its own scrollend.
+          const drag = await page.evaluateHandle(() => {
+            const finished = new Promise(resolve => {
+              document.addEventListener('touchend', () => {
+                document.addEventListener('scrollend', () => resolve(), { once: true })
+              }, { once: true })
+            })
+            return { finished }
+          })
+          const client = await page.context().newCDPSession(page)
+          await client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 190, y: 95 }] })
+          for (let y = 102; y <= 179; y += 7) {
+            await client.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 190, y }] })
+            await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+          }
+          await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+          await client.detach()
+          await expect.poll(() => page.evaluate(() => scrollY)).toBeLessThan(start)
+          await drag.evaluate(({ finished }) => finished)
+        }
+        position = await page.evaluate(() => scrollY)
+      } finally {
+        release()
+      }
+      await page.waitForLoadState()
+      await settleCatalog(page)
+      expect(await page.evaluate(() => scrollY)).toBe(position)
+      await expect(search).toHaveValue('MATLAB')
+      await expect(search).not.toBeFocused()
+      if (action === 'dica') {
+        await page.keyboard.press('Tab')
+        await expect(search).toBeFocused({ timeout: 1000 })
+      } else {
+        await expect(page.locator('#projects')).not.toBeFocused({ timeout: 1000 })
+      }
+    })
+  }
+})
+
+test.describe('continuidade após mudança de posição da busca durante a montagem', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
+
+  for (const filtered of [true, false]) {
+    test(filtered ? 'filtro remove o link escolhido' : 'Shift+Tab devolve a escolha à busca', async ({ page }) => {
+      await prepare(page, 'en')
+      const term = filtered ? 'MATLAB' : 'Absens'
+      let release
+      const gate = new Promise(resolve => { release = resolve })
+      await page.route(/\/assets\/app\.[^/]+\.js$|\/src\/main\.js$/, async route => {
+        await gate
+        await route.fallback()
+      })
+      const search = page.getByRole('searchbox')
+      const link = page.locator('#project-absens a.text-link')
+      let position
+      try {
+        await page.goto('/?projectSearch=' + term + '&projectSearch=CEP#projects', { waitUntil: 'commit' })
+        await expect(link).toBeVisible()
+        for (let n = 0; n < 42 && !(await link.evaluate(el => el.matches(':focus'))); n++)
+          await page.keyboard.press('Tab')
+        await expect(link).toBeFocused()
+        if (!filtered) {
+          await page.keyboard.press('Shift+Tab')
+          await expect(search).toBeFocused()
+        }
+        position = await page.evaluate(() => scrollY)
+      } finally {
+        release()
+      }
+      await page.waitForLoadState()
+      await settleCatalog(page)
+      const restored = await page.evaluate(() => scrollY)
+      await expect(search).not.toBeFocused()
+      await page.keyboard.press('Tab')
+      await expect(search).toBeFocused({ timeout: 1000 })
+      expect(restored).toBe(position)
+      expect(page.url()).toBe(baseURL + '/?projectSearch=' + term + '#projects')
+      await expect(search).toHaveValue(term)
+      await expect(page.locator('.project-card')).toHaveCount(1)
+      await expect(page.locator(filtered ? '#project-energia-consumida' : '#project-absens')).toBeVisible()
+    })
+  }
+})
+
+test('menu Projetos continua disponível antes do quadro de retomada da busca', async ({ page }) => {
+  await prepare(page, 'pt')
+  await page.setViewportSize({ width: 1366, height: 900 })
+  let release
+  const gate = new Promise(resolve => { release = resolve })
+  await page.route(/\/assets\/app\.[^/]+\.js$|\/src\/main\.js$/, async route => {
+    await gate
+    await route.fallback()
+  })
+  try {
+    await page.goto('/?projectSearch=MATLAB&projectSearch=CEP#projects', { waitUntil: 'commit' })
+    const link = page.locator('#project-absens a.text-link')
+    await expect(link).toBeVisible()
+    for (let n = 0; n < 42 && !(await link.evaluate(el => el.matches(':focus'))); n++)
+      await page.keyboard.press('Tab')
+    await expect(link).toBeFocused()
+    // Keep the next paint pending while the user selects the menu destination.
+    await page.evaluate(() => {
+      const frame = window.requestAnimationFrame.bind(window)
+      const cancel = window.cancelAnimationFrame.bind(window)
+      const pending = new Map()
+      let id = 0
+      window.requestAnimationFrame = callback => {
+        pending.set(--id, callback)
+        return id
+      }
+      window.cancelAnimationFrame = key => { if (!pending.delete(key)) cancel(key) }
+      window.resumeFrames = () => {
+        window.requestAnimationFrame = frame
+        window.cancelAnimationFrame = cancel
+        for (const callback of pending.values()) frame(callback)
+      }
+    })
+  } finally {
+    release()
+  }
+  await page.waitForLoadState()
+  const menu = await page.locator('.main-nav a[href="/#projects"]').boundingBox()
+  await page.mouse.click(menu.x + menu.width / 2, menu.y + menu.height / 2)
+  await page.evaluate(() => window.resumeFrames())
+  await settleCatalog(page)
+  const section = page.locator('#projects')
+  await expect(section).toHaveCount(1)
+  await expect(section).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(page.getByRole('searchbox')).toBeFocused()
+})

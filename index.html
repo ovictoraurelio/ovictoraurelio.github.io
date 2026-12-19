@@ -29,6 +29,61 @@
   </head>
 
   <body>
+    <!-- A visitor may interact with the static page before Vue loads. -->
+    <script>
+      if (
+        ['/', '/home'].includes(location.pathname) &&
+        (/^#project-[a-z0-9-]{1,64}$/.test(location.hash) ||
+          (location.hash === '#projects' &&
+            new URLSearchParams(location.search).get('projectSearch')?.trim()))
+      ) {
+        const entry = document.currentScript
+        const controller = new AbortController()
+        const options = { capture: true, passive: true, signal: controller.signal }
+        const arrival = { cancelled: false, traversed: false, controller }
+        entry.dataset.projectArrival = ''
+        entry.arrival = arrival
+
+        const cancel = (event) => {
+          if (event.type === 'keydown' && event.getModifierState(event.key)) return
+          arrival.cancelled = true
+          // Replacing the static catalog can also erase the native Tab origin.
+          // Pointer events can precede a focus change or target non-focusable text.
+          const target = event.type === 'pointerdown' || event.type === 'click'
+            ? event.target
+            : document.activeElement
+          // A deliberate focus choice can outlive a layout shift during mount.
+          arrival.fromControl = event.type === 'focusin' &&
+            target?.matches?.('#project-search, .project-actions a.text-link')
+          arrival.inCatalog = entry.isConnected && location.hash === '#projects' &&
+            performance.getEntriesByType('navigation')[0]?.type === 'navigate' &&
+            (Boolean(target?.closest?.('#projects')) ||
+              (event.type === 'wheel' && document.activeElement === document.body))
+          // Until Vue consumes the marker, a new navigation can supersede input.
+          if (!entry.isConnected) controller.abort()
+        }
+        let hash = location.hash
+        const navigate = (event) => {
+          // A single traversal can emit both popstate and hashchange.
+          if (event.type === 'hashchange' && location.hash === hash) return
+          if (!entry.isConnected) return cancel(event)
+          hash = location.hash
+          arrival.traversed = true
+          arrival.cancelled = false
+        }
+        for (const type of ['keydown', 'pointerdown', 'click', 'wheel', 'focusin']) {
+          window.addEventListener(type, cancel, options)
+        }
+        window.addEventListener('popstate', navigate, options)
+        window.addEventListener('hashchange', navigate, options)
+        window.addEventListener('load', () => {
+          if (entry.isConnected) {
+            entry.remove()
+            controller.abort()
+          }
+        }, { once: true, signal: controller.signal })
+      }
+    </script>
     <div id="app"></div>
     <script type="module" src="/src/main.js"></script>
   </body>

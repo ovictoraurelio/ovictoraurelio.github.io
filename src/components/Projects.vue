@@ -1,6 +1,6 @@
 <template>
   <section
-    id="projects"
+    :id="pendingAnchor === 'projects' ? null : 'projects'"
     class="projects-section"
     aria-labelledby="projects-title">
     <div class="section site-shell">
@@ -89,7 +89,7 @@
       <div id="project-results" class="project-grid">
         <article
           v-for="(project, index) in visibleProjects"
-          :id="project.projectId"
+          :id="project.projectId === pendingAnchor ? null : project.projectId"
           :key="project.projectId"
           class="project-card">
           <div
@@ -244,6 +244,8 @@ export default {
     restoringSearch: false,
     copyFeedback: {},
     copyVersion: 0,
+    arrivalController: null,
+    pendingAnchor: null,
     permalinkFrame: null,
     permalinkVersion: 0,
     removePermalinkHook: null,
@@ -301,10 +303,15 @@ export default {
   },
   mounted() {
     this.searchQuery = readProjectSearch(window.location.search)
-    this.openPermalink(this.$route, true)
+    const entry = document.querySelector('script[data-project-arrival]')
+    entry?.remove()
+    this.openPermalink(this.$route, true, entry?.arrival)
     this.syncSearchUrl()
     window.addEventListener('popstate', this.restoreSearchHistory)
-    this.removeSearchHook = this.$router.beforeEach(() => {
+    this.removeSearchHook = this.$router.beforeEach((to) => {
+      // A new section navigation needs its anchor before the next frame.
+      if (this.pendingAnchor === 'projects' && to.hash === '#projects')
+        this.pendingAnchor = null
       const current =
         window.location.pathname + window.location.search + window.location.hash
       // The router saves the previous entry from state.current before pushing.
@@ -335,6 +342,7 @@ export default {
     })
   },
   beforeUnmount() {
+    this.arrivalController?.abort()
     this.permalinkVersion += 1
     this.copyVersion += 1
     this.removePermalinkHook?.()
@@ -355,14 +363,73 @@ export default {
       if (url.href !== window.location.href)
         window.history.replaceState(window.history.state, '', url.href)
     },
-    async openPermalink(route, preserveSearch = false) {
+    deferAnchor(id) {
+      // Keep the browser from following a superseded fragment during mount.
+      this.pendingAnchor = id
+      requestAnimationFrame(() => {
+        this.pendingAnchor = null
+      })
+    },
+    focusArrival(target, hash, cancelled) {
+      if (
+        window.location.hash !== hash ||
+        cancelled ||
+        document.activeElement !== document.body
+      )
+        return false
+      // Restore the starting point for Tab without focusing an input or link.
+      if (document.hasFocus()) {
+        target.setAttribute('tabindex', '-1')
+        target.focus({ preventScroll: true, focusVisible: false })
+      }
+      return true
+    },
+    async openPermalink(route, preserveSearch = false, arrival = null) {
+      this.arrivalController?.abort()
+      this.arrivalController = arrival?.controller
       const version = ++this.permalinkVersion
       cancelAnimationFrame(this.permalinkFrame)
       if (!['/', '/home'].includes(route.path)) return
       const project = this.projects.find(
         (item) => '#' + item.projectId === route.hash
       )
-      if (!project) return
+      if (!project) {
+        if (arrival?.cancelled && route.hash === '#projects')
+          this.deferAnchor('projects')
+        if (
+          arrival &&
+          !arrival.traversed &&
+          route.hash === '#projects' &&
+          (arrival.inCatalog ||
+            performance.getEntriesByType('navigation')[0]?.type === 'reload') &&
+          this.normalizedQuery &&
+          this.visibleProjects.length
+        ) {
+          // Let a more specific mount restoration (e.g. a card link) go first.
+          if (arrival.inCatalog) {
+            await this.$nextTick()
+            if (version !== this.permalinkVersion) return
+          }
+          this.permalinkFrame = requestAnimationFrame(() => {
+            arrival.controller.abort()
+            const field = this.$refs.projectSearch?.getBoundingClientRect()
+            // A restored scroll position alone may belong to another section.
+            if (
+              field &&
+              ((arrival.inCatalog && arrival.fromControl) ||
+                (field.top >= 0 && field.bottom <= window.innerHeight))
+            )
+              this.focusArrival(
+                this.$el,
+                route.hash,
+                arrival.cancelled && !arrival.inCatalog
+              )
+          })
+          return
+        }
+        arrival?.controller.abort()
+        return
+      }
       if (
         preserveSearch &&
         this.normalizedQuery &&
@@ -370,17 +437,37 @@ export default {
           (item) => item.projectId === project.projectId
         )
       ) {
+        arrival?.controller.abort()
         this.expandedItems.delete(project.projectId)
         return
       }
       if (!preserveSearch) this.searchQuery = ''
+      const hash = '#' + project.projectId
+      if (arrival?.cancelled) this.deferAnchor(project.projectId)
       this.showAll = true
       this.expandedItems.add(project.projectId)
       await this.$nextTick()
       if (version !== this.permalinkVersion) return
+      // During a pre-mount traversal Chromium restores scroll after load.
+      if (
+        arrival?.traversed &&
+        !arrival.cancelled &&
+        document.readyState !== 'complete'
+      ) {
+        const { signal } = arrival.controller
+        await new Promise((resolve) => {
+          window.addEventListener('load', resolve, { once: true, signal })
+          signal.addEventListener('abort', resolve, { once: true })
+        })
+        if (version !== this.permalinkVersion) return
+      }
       this.permalinkFrame = requestAnimationFrame(() => {
+        arrival?.controller.abort()
         // Let the router finish its own scroll before positioning the card.
-        document.getElementById(project.projectId)?.scrollIntoView({
+        const card = document.getElementById(project.projectId)
+        if (!card) return
+        if (arrival && !this.focusArrival(card, hash, arrival.cancelled)) return
+        card.scrollIntoView({
           block: 'start',
           behavior: 'instant'
         })
