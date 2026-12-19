@@ -76,6 +76,55 @@ const prepare = (page, locale) => page.addInitScript(value => {
   document.cookie = 'cookiesAccepted=true; path=/; SameSite=Lax'
 }, locale)
 
+for (const [route, locale, width] of [['/', 'pt', 390], ['/home', 'en', 1280]]) {
+  test(`link da busca após rolagem abre na seção de projetos (${locale})`, async ({ page, browser }) => {
+    await prepare(page, locale)
+    await page.setViewportSize({ width, height: 844 })
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'clipboard', {
+        value: { writeText: async text => {
+          if (window.copiedSearch) throw new Error('denied')
+          window.copiedSearch = text
+        } }
+      })
+    })
+    const query = '?ref=demo&ref=two&keep=a&keep=b'
+    await page.goto(route + query)
+    await expect(page.locator('.site-header')).toHaveClass(/is-enhanced/)
+    const search = page.getByRole('searchbox')
+    await page.mouse.wheel(0, Math.round((await search.boundingBox()).y - 180))
+    await expect(search).toBeInViewport({ ratio: 1 })
+    await search.pressSequentially('Nutrição Total')
+    await expect(page.locator('.project-card h3')).toHaveText('Nutrição Total')
+    const button = page.getByRole('button', { name: labels[locale].copy, exact: true })
+    const { x, y, width: w, height: h } = await button.boundingBox()
+    const copy = () => page.mouse.click(x + w / 2, y + h / 2)
+    const source = () => page.evaluate(() => [location.href, history.length, history.state, scrollY])
+    const before = await source()
+    expect(new URL(page.url()).hash).toBe('')
+    await copy()
+    await expect(page.locator('.search-copy-status')).toHaveText(labels[locale].success)
+    expect(await source()).toEqual(before)
+    const copied = await page.evaluate(() => window.copiedSearch)
+    await copy()
+    await expect(page.getByRole('textbox', { name: labels[locale].manual })).toHaveValue(copied)
+    expect(await source()).toEqual(before)
+    expect(copied).toBe(`https://victoraurelio.com${route}${query}&projectSearch=Nutri%C3%A7%C3%A3o+Total#projects`)
+
+    const recipient = await browser.newContext({ viewport: { width, height: 844 }, serviceWorkers: 'block' })
+    try {
+      await blockExternal(recipient)
+      const clean = await recipient.newPage()
+      await prepare(clean, locale)
+      await clean.goto(copied.replace('https://victoraurelio.com', baseURL))
+      await expect(clean.getByRole('searchbox')).toHaveValue('Nutrição Total')
+      await expect(clean.locator('.project-card h3')).toHaveText('Nutrição Total')
+      await expect(clean.locator('#projects-title')).toBeInViewport({ ratio: 1 })
+      await expect(clean.getByRole('searchbox')).toBeInViewport({ ratio: 1 })
+    } finally { await recipient.close() }
+  })
+}
+
 for (const locale of ['pt', 'en']) {
   test(`busca compartilhada restaura termo e resultados em abertura e reload (${locale})`, async ({ page, context, browser }) => {
     await prepare(page, locale)

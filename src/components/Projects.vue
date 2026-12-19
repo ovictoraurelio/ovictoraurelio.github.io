@@ -394,10 +394,9 @@ export default {
     },
     async copySearchLink() {
       this.syncSearchUrl()
-      await this.copyLink(
-        publicProjectUrl(new URL(window.location.href)),
-        'search'
-      )
+      const url = new URL(window.location.href)
+      if (!url.hash) url.hash = '#projects'
+      await this.copyLink(publicProjectUrl(url), 'search')
     },
     async copyLink(url, projectId) {
       const version = ++this.copyVersion
