@@ -72,14 +72,20 @@ const sanitizeRoute = (route) => {
   }
 }
 
-const buildRequest = (route) => {
+const pageFields = (route) => {
+  if (route?.meta?.notFound) {
+    return {
+      currentPage: '/404',
+      referrer: '',
+      routeDetails: JSON.stringify({ name: '404', params: {}, query: {} })
+    }
+  }
+
   const normalizedPath = withoutProjectSearch(
     normalizePath(
       route?.fullPath || route?.path || sanitizeText(window?.location?.pathname)
     )
   )
-  const deviceInfo = getDeviceInfo()
-  const routeDetails = sanitizeRoute(route)
 
   return {
     currentPage: normalizedPath,
@@ -87,14 +93,21 @@ const buildRequest = (route) => {
       withoutProjectSearch(
         sanitizeText(document?.referrer) || sanitizeText(window?.location?.href)
       ) || 'Acesso direto',
-    device: `${deviceInfo.device} - ${deviceInfo.browser}`,
-    screen: deviceInfo.screen,
-    timestamp: new Date().toISOString(),
-    routeDetails: JSON.stringify(routeDetails)
+    routeDetails: JSON.stringify(sanitizeRoute(route))
   }
 }
 
-const postJson = async (url, body) => {
+const buildRequest = (route) => {
+  const deviceInfo = getDeviceInfo()
+  return {
+    ...pageFields(route),
+    device: `${deviceInfo.device} - ${deviceInfo.browser}`,
+    screen: deviceInfo.screen,
+    timestamp: new Date().toISOString()
+  }
+}
+
+const postJson = async (url, body, referrerPolicy) => {
   if (!isBrowser) {
     return false
   }
@@ -107,6 +120,7 @@ const postJson = async (url, body) => {
   try {
     const response = await fetch(url, {
       method: 'POST',
+      referrerPolicy,
       signal: controller.signal,
       headers: {
         'Content-Type': 'application/json',
@@ -222,7 +236,8 @@ export async function trackPageView(route) {
   }
 
   const data = buildRequest(route)
-  return postJson(TRACKING_WEBHOOK, data)
+  const referrerPolicy = route?.meta?.notFound ? 'no-referrer' : undefined
+  return postJson(TRACKING_WEBHOOK, data, referrerPolicy)
 }
 
 export default {

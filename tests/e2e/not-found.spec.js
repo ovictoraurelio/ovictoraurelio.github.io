@@ -190,3 +190,52 @@ test('12 caminhos SSG: acesso direto e reload preservam idioma, query/hash e ind
   }
   await testInfo.attach('valid-routes-direct-reload', { body: JSON.stringify(matrix, null, 2), contentType: 'application/json' })
 })
+
+test('visita 404 com aceite registra apenas a rota genérica', async ({ browser, staticOrigin }) => {
+  const origin = 'https://pages.invalid'
+  const context = await browser.newContext({ serviceWorkers: 'block' })
+  const visits = []
+  try {
+    await context.addCookies([{ url: origin, name: 'cookiesAccepted', value: 'true' }])
+    await context.routeWebSocket('**/*', socket => socket.close())
+    await context.route('**/*', async route => {
+      const request = route.request()
+      const url = new URL(request.url())
+      if (request.method() === 'GET' && url.origin === origin) {
+        const response = await context.request.get(staticOrigin + url.pathname + url.search, { maxRedirects: 0 })
+        return route.fulfill({ response })
+      }
+      if (request.method() === 'POST' && url.pathname === '/webhooks/site-access') {
+        visits.push({ url: url.href, referer: await request.headerValue('referer'), body: request.postDataJSON() })
+        return route.fulfill({ json: { ok: true }, headers: { 'access-control-allow-origin': origin } })
+      }
+      return route.abort()
+    })
+
+    for (const referer of [undefined, origin + '/from/marker%3Asource']) {
+      const page = await context.newPage()
+      const address = origin + '/lost/marker%3Apath?ref=marker%3Aquery#marker%3Ahash'
+      const [response] = await Promise.all([
+        page.goto(address, { referer }),
+        page.waitForResponse('**/webhooks/site-access')
+      ])
+      expect(response.status()).toBe(404)
+      await expect(page).toHaveURL(address)
+      expect(visits).toHaveLength(1)
+      const visit = visits.shift()
+      expect(visit.body).toEqual({
+        currentPage: '/404',
+        referrer: '',
+        routeDetails: JSON.stringify({ name: '404', params: {}, query: {} }),
+        device: expect.any(String),
+        screen: expect.any(String),
+        timestamp: expect.any(String)
+      })
+      expect(visit.referer).toBeNull()
+      expect(JSON.stringify(visit)).not.toMatch(/marker(%3A|:)/i)
+      await page.close()
+    }
+  } finally {
+    await context.close()
+  }
+})
