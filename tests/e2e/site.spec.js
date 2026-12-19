@@ -597,11 +597,11 @@ test.describe('victoraurelio.com', () => {
     await enableConsentByDefault(page)
 
     let requestCount = 0
-    let requestPayload
+    let request
     await page.route('**/webhooks/contact-message', (route) => {
       requestCount += 1
-      requestPayload = route.request().postDataJSON()
-      route.fulfill({
+      request = route.request()
+      return route.fulfill({
         status: 200,
         contentType: 'application/json',
         body: JSON.stringify({
@@ -613,28 +613,31 @@ test.describe('victoraurelio.com', () => {
 
     await page.goto('/contact')
 
-    await fillContactForm(page, {
+    const data = {
       name: 'Victor Test',
       phone: '(11) 98888-1234',
       email: 'teste@exemplo.com',
       message: 'Mensagem de teste do e2e'
-    })
+    }
+    await fillContactForm(page, data)
 
     await page
       .getByRole('button', { name: /Enviar Mensagem|Send Message/i })
       .click()
 
-    await expect(requestCount).toBe(1)
-    await test.info().attach('contact-payload', {
-      body: JSON.stringify(requestPayload, null, 2),
-      contentType: 'application/json'
-    })
-    expect(requestPayload.browser).toBe('Chrome')
     await expect(
       page.getByText(
         /sua mensagem foi enviada com sucesso|message.*sent successfully/i
       )
     ).toBeVisible()
+    expect(requestCount).toBe(1)
+    expect(request.method()).toBe('POST')
+    const requestPayload = request.postDataJSON()
+    await test.info().attach('contact-payload', {
+      body: JSON.stringify(requestPayload, null, 2),
+      contentType: 'application/json'
+    })
+    expect(requestPayload).toMatchObject({ ...data, browser: 'Chrome' })
     for (const field of ['name', 'phone', 'email', 'message']) {
       await expect(page.locator(`#${field}`)).toHaveValue('')
     }
@@ -676,8 +679,10 @@ test.describe('victoraurelio.com', () => {
   }) => {
     await enableConsentByDefault(page)
 
+    const requests = []
     await page.route('**/webhooks/contact-message', (route) => {
-      route.fulfill({
+      requests.push(route.request())
+      return route.fulfill({
         status: 400,
         contentType: 'application/json',
         body: JSON.stringify({
@@ -699,11 +704,20 @@ test.describe('victoraurelio.com', () => {
       .getByRole('button', { name: /Enviar Mensagem|Send Message/i })
       .click()
 
-    await expect(
-      page.getByText(
-        /invalid email|ocorreu um erro ao enviar sua mensagem|there was an error sending your message/i
-      )
-    ).toBeVisible()
+    const status = page.locator('.form-status.error')
+    await expect(status).toBeVisible()
+    const language = await page.locator('html').getAttribute('lang')
+    await expect(status).toHaveText(
+      language === 'en'
+        ? 'There was an error sending your message. Please try again later.'
+        : 'Ocorreu um erro ao enviar sua mensagem. Por favor, tente novamente mais tarde.'
+    )
+    expect(requests).toHaveLength(1)
+    const [request] = requests
+    expect(request.method()).toBe('POST')
+    const response = await request.response()
+    expect(response).not.toBeNull()
+    expect(response.status()).toBe(400)
     await expect(page.locator('#message')).toHaveValue('Mensagem de teste do e2e')
   })
 
