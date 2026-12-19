@@ -145,7 +145,7 @@
             </button>
             <p>
               {{ $t('ui.contact.privacy') }}
-              <RouterLink to="/privacy">{{ $t('footer.privacy') }}</RouterLink>
+              <PrivacyLink new-tab>{{ $t('footer.privacy') }}</PrivacyLink>
             </p>
           </div>
         </fieldset>
@@ -163,6 +163,7 @@
 
 <script>
 import { getDeviceInfo } from '../services/tracking'
+import PrivacyLink from '../components/PrivacyLink.vue'
 import AppIcon from '../components/AppIcon.vue'
 
 const REQUEST_TIMEOUT_MS = 8000
@@ -262,9 +263,11 @@ const postJSON = async (url, body) => {
 
 export default {
   name: 'Contact',
-  components: { AppIcon },
+  components: { AppIcon, PrivacyLink },
+  inject: ['hasContactDraft'],
   data() {
     return {
+      footerFocusY: null,
       formData: {
         name: '',
         phone: '',
@@ -278,6 +281,9 @@ export default {
     }
   },
   computed: {
+    hasInput() {
+      return Object.values(this.formData).some(Boolean)
+    },
     validationField() {
       return (
         Object.keys(FIELD_LIMITS).find((field) =>
@@ -285,6 +291,55 @@ export default {
         ) || null
       )
     }
+  },
+  watch: {
+    isSubmitting(pending, previous, onCleanup) {
+      const link = document.querySelector('.footer-bottom a[href^="/privacy"]')
+      const focusY = this.footerFocusY
+      this.footerFocusY = null
+      if (!link) return
+
+      if (pending) {
+        const controller = new AbortController()
+        const options = { signal: controller.signal }
+        let pointerUsed = false
+        const rememberPosition = ({ relatedTarget }) => {
+          // Returning to the window must not replace the original Tab position.
+          if (!relatedTarget && (pointerUsed || this.footerFocusY !== null)) return
+          this.footerFocusY = link.matches(':focus-visible') ? window.scrollY : null
+        }
+        link.addEventListener('focus', rememberPosition, options)
+        document.addEventListener('pointerdown', () => {
+          pointerUsed = true
+          this.footerFocusY = null
+        }, options)
+        onCleanup(() => controller.abort())
+        return
+      }
+
+      // A hidden tab keeps its active element but loses :focus-visible.
+      if (focusY !== window.scrollY || document.activeElement !== link) return
+
+      // A new status can push a previously visible footer below the viewport.
+      const before = link.getBoundingClientRect()
+      if (before.top < 0 || before.bottom > window.innerHeight) return
+      this.$nextTick(() => {
+        if (document.activeElement !== link) return
+        const rect = link.getBoundingClientRect()
+        const notice = document.querySelector('.cookie-consent-banner')?.getBoundingClientRect()
+        const limit = notice && rect.right > notice.left && rect.left < notice.right
+          ? notice.top
+          : window.innerHeight
+        const overlap = rect.bottom + 7 - limit
+        if (overlap > 0) window.scrollBy(0, Math.ceil(overlap))
+      })
+    },
+    hasInput(value) {
+      this.hasContactDraft = value
+    }
+  },
+  beforeUnmount() {
+    this.hasContactDraft = false
   },
   methods: {
     recordNativeInvalid(event) {

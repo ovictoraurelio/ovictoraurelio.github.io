@@ -1756,6 +1756,14 @@ summary::-webkit-details-marker {
     flex-wrap: wrap;
     gap: 16px;
   }
+  /* Reserve the notice's own height at the end of the contact page. */
+  #main-content:has(.contact-page) ~ .cookie-consent-banner {
+    position: sticky;
+    margin: 0 12px 12px;
+  }
+  #main-content:has(.contact-page) + .site-footer:has(+ .cookie-consent-banner) a {
+    scroll-margin-bottom: 50vh;
+  }
   .cookie-consent-banner {
     bottom: 12px;
     left: 12px;

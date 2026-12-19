@@ -171,6 +171,7 @@ export default {
     meeting: 'Uma conversa com horário marcado',
     meetingDescription: 'Escolha um horário na minha agenda.',
     privacy: 'Seus dados serão usados para responder à sua mensagem.',
+    opensInNewTab: 'abre em nova aba',
     hint: 'Todos os campos são obrigatórios.',
     validation: {
       nameRequired: 'Informe seu nome.',

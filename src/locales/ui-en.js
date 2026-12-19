@@ -171,6 +171,7 @@ export default {
     meeting: 'Make time for a conversation',
     meetingDescription: 'Find a time on my calendar.',
     privacy: 'Your details will be used to reply to your message.',
+    opensInNewTab: 'opens in a new tab',
     hint: 'All fields are required.',
     validation: {
       nameRequired: 'Enter your name.',
