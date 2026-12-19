@@ -308,7 +308,10 @@ export default {
     this.openPermalink(this.$route, true, entry?.arrival)
     this.syncSearchUrl()
     window.addEventListener('popstate', this.restoreSearchHistory)
-    this.removeSearchHook = this.$router.beforeEach(() => {
+    this.removeSearchHook = this.$router.beforeEach((to) => {
+      // A new section navigation needs its anchor before the next frame.
+      if (this.pendingAnchor === 'projects' && to.hash === '#projects')
+        this.pendingAnchor = null
       const current =
         window.location.pathname + window.location.search + window.location.hash
       // The router saves the previous entry from state.current before pushing.
@@ -410,8 +413,12 @@ export default {
           this.permalinkFrame = requestAnimationFrame(() => {
             arrival.controller.abort()
             const field = this.$refs.projectSearch?.getBoundingClientRect()
-            // The router may have restored a different section on reload.
-            if (field && field.top >= 0 && field.bottom <= window.innerHeight)
+            // A restored scroll position alone may belong to another section.
+            if (
+              field &&
+              ((arrival.inCatalog && arrival.fromControl) ||
+                (field.top >= 0 && field.bottom <= window.innerHeight))
+            )
               this.focusArrival(
                 this.$el,
                 route.hash,

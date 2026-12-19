@@ -52,6 +52,9 @@
           const target = event.type === 'pointerdown' || event.type === 'click'
             ? event.target
             : document.activeElement
+          // A deliberate focus choice can outlive a layout shift during mount.
+          arrival.fromControl = event.type === 'focusin' &&
+            target?.matches?.('#project-search, .project-actions a.text-link')
           arrival.inCatalog = entry.isConnected && location.hash === '#projects' &&
             performance.getEntriesByType('navigation')[0]?.type === 'navigate' &&
             (Boolean(target?.closest?.('#projects')) ||

@@ -504,6 +504,15 @@ test.describe('toque durante a montagem da busca compartilhada', () => {
           const start = await page.evaluate(() => scrollY)
           expect(await page.evaluate(() => document.elementFromPoint(190, 95).closest('#projects') === null)).toBe(true)
           // Native touch scrolling cancels the pointer without a trailing click.
+          // Arm before the drag, after the tap. The wheel has its own scrollend.
+          const drag = await page.evaluateHandle(() => {
+            const finished = new Promise(resolve => {
+              document.addEventListener('touchend', () => {
+                document.addEventListener('scrollend', () => resolve(), { once: true })
+              }, { once: true })
+            })
+            return { finished }
+          })
           const client = await page.context().newCDPSession(page)
           await client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 190, y: 95 }] })
           for (let y = 102; y <= 179; y += 7) {
@@ -513,6 +522,7 @@ test.describe('toque durante a montagem da busca compartilhada', () => {
           await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
           await client.detach()
           await expect.poll(() => page.evaluate(() => scrollY)).toBeLessThan(start)
+          await drag.evaluate(({ finished }) => finished)
         }
         position = await page.evaluate(() => scrollY)
       } finally {
@@ -531,4 +541,97 @@ test.describe('toque durante a montagem da busca compartilhada', () => {
       }
     })
   }
+})
+
+test.describe('continuidade após mudança de posição da busca durante a montagem', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
+
+  for (const filtered of [true, false]) {
+    test(filtered ? 'filtro remove o link escolhido' : 'Shift+Tab devolve a escolha à busca', async ({ page }) => {
+      await prepare(page, 'en')
+      const term = filtered ? 'MATLAB' : 'Absens'
+      let release
+      const gate = new Promise(resolve => { release = resolve })
+      await page.route(/\/assets\/app\.[^/]+\.js$|\/src\/main\.js$/, async route => {
+        await gate
+        await route.fallback()
+      })
+      const search = page.getByRole('searchbox')
+      const link = page.locator('#project-absens a.text-link')
+      let position
+      try {
+        await page.goto('/?projectSearch=' + term + '&projectSearch=CEP#projects', { waitUntil: 'commit' })
+        await expect(link).toBeVisible()
+        for (let n = 0; n < 42 && !(await link.evaluate(el => el.matches(':focus'))); n++)
+          await page.keyboard.press('Tab')
+        await expect(link).toBeFocused()
+        if (!filtered) {
+          await page.keyboard.press('Shift+Tab')
+          await expect(search).toBeFocused()
+        }
+        position = await page.evaluate(() => scrollY)
+      } finally {
+        release()
+      }
+      await page.waitForLoadState()
+      await settleCatalog(page)
+      const restored = await page.evaluate(() => scrollY)
+      await expect(search).not.toBeFocused()
+      await page.keyboard.press('Tab')
+      await expect(search).toBeFocused({ timeout: 1000 })
+      expect(restored).toBe(position)
+      expect(page.url()).toBe(baseURL + '/?projectSearch=' + term + '#projects')
+      await expect(search).toHaveValue(term)
+      await expect(page.locator('.project-card')).toHaveCount(1)
+      await expect(page.locator(filtered ? '#project-energia-consumida' : '#project-absens')).toBeVisible()
+    })
+  }
+})
+
+test('menu Projetos continua disponível antes do quadro de retomada da busca', async ({ page }) => {
+  await prepare(page, 'pt')
+  await page.setViewportSize({ width: 1366, height: 900 })
+  let release
+  const gate = new Promise(resolve => { release = resolve })
+  await page.route(/\/assets\/app\.[^/]+\.js$|\/src\/main\.js$/, async route => {
+    await gate
+    await route.fallback()
+  })
+  try {
+    await page.goto('/?projectSearch=MATLAB&projectSearch=CEP#projects', { waitUntil: 'commit' })
+    const link = page.locator('#project-absens a.text-link')
+    await expect(link).toBeVisible()
+    for (let n = 0; n < 42 && !(await link.evaluate(el => el.matches(':focus'))); n++)
+      await page.keyboard.press('Tab')
+    await expect(link).toBeFocused()
+    // Keep the next paint pending while the user selects the menu destination.
+    await page.evaluate(() => {
+      const frame = window.requestAnimationFrame.bind(window)
+      const cancel = window.cancelAnimationFrame.bind(window)
+      const pending = new Map()
+      let id = 0
+      window.requestAnimationFrame = callback => {
+        pending.set(--id, callback)
+        return id
+      }
+      window.cancelAnimationFrame = key => { if (!pending.delete(key)) cancel(key) }
+      window.resumeFrames = () => {
+        window.requestAnimationFrame = frame
+        window.cancelAnimationFrame = cancel
+        for (const callback of pending.values()) frame(callback)
+      }
+    })
+  } finally {
+    release()
+  }
+  await page.waitForLoadState()
+  const menu = await page.locator('.main-nav a[href="/#projects"]').boundingBox()
+  await page.mouse.click(menu.x + menu.width / 2, menu.y + menu.height / 2)
+  await page.evaluate(() => window.resumeFrames())
+  await settleCatalog(page)
+  const section = page.locator('#projects')
+  await expect(section).toHaveCount(1)
+  await expect(section).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(page.getByRole('searchbox')).toBeFocused()
 })
