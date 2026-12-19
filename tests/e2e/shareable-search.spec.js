@@ -9,13 +9,48 @@ const labels = {
   en: { copy: 'Copy search link', manual: 'Search link for manual copying', success: 'Link copied.' }
 }
 
-test('tracking remove somente o termo em entrada/reload sem alterar URL ou rota', async ({ page }) => {
-  await prepare(page, 'pt')
-  const source = readFileSync(path.resolve('src/services/tracking.js'), 'utf8')
+const trackingSource = () => readFileSync(path.resolve('src/services/tracking.js'), 'utf8')
     .replace(/import \{ PROJECT_SEARCH_PARAM \} from '[^']+'/, "const PROJECT_SEARCH_PARAM = 'projectSearch'")
     .replace('import.meta.env.VITE_TRACKING_WEBHOOK', 'undefined')
     .replace(/export (async )?function/g, '$1function')
     .replace('export default {', 'globalThis.tracking = {')
+
+test('tracking exige aceite antes de preparar ou enviar a visita', async () => {
+  let reads = 0
+  let posts = 0
+  const sandbox = {
+    window: { location: { hostname: 'visit.invalid', href: 'https://visit.invalid/' } },
+    navigator: { get userAgent() { reads++; return 'Chrome/124' } },
+    document: {},
+    URL, AbortController, setTimeout, clearTimeout,
+    fetch: async () => { posts++; return { ok: true } }
+  }
+  vm.runInNewContext(trackingSource(), sandbox)
+  const visit = () => sandbox.tracking.trackPageView({ path: '/' })
+
+  for (const cookie of ['', 'cookiesAccepted=false', 'xcookiesAccepted=true', 'cookiesAccepted=true1', 'cookiesAccepted=false; cookiesAccepted=true']) {
+    sandbox.document.cookie = cookie
+    expect(await visit()).toBe(false)
+  }
+  Object.defineProperty(sandbox.document, 'cookie', {
+    configurable: true,
+    get() { throw new Error('Cookies indisponíveis') }
+  })
+  expect(await visit()).toBe(false)
+  expect({ reads, posts }).toEqual({ reads: 0, posts: 0 })
+
+  sandbox.document = { cookie: 'other=1; cookiesAccepted=TrUe' }
+  expect(await visit()).toBe(true)
+  expect({ reads, posts }).toEqual({ reads: 1, posts: 1 })
+
+  sandbox.window.location.hostname = 'localhost'
+  expect(await visit()).toBe(false)
+  expect({ reads, posts }).toEqual({ reads: 1, posts: 1 })
+})
+
+test('tracking remove somente o termo em entrada/reload sem alterar URL ou rota', async ({ page }) => {
+  await prepare(page, 'pt')
+  const source = trackingSource()
   await page.goto('/home?ref=keep&nested=projectSearch%3Dretained&project%53earch=MATLAB&projectSearch=CEP#projects', {
     referer: baseURL + '/?ref=source&project%53earch=private&projectSearch=other'
   })
@@ -32,7 +67,7 @@ test('tracking remove somente o termo em entrada/reload sem alterar URL ou rota'
     // fetch interceptor captures the body; the webhook never receives a request.
     const sandbox = {
       window: { location: { href: snapshot.href, hostname: 'tracking-test.invalid' }, screen: { width: 1280, height: 900 } },
-      navigator: { userAgent: 'Chrome/124' }, document: { referrer: snapshot.referrer },
+      navigator: { userAgent: 'Chrome/124' }, document: { cookie: 'cookiesAccepted=true', referrer: snapshot.referrer },
       URL, AbortController, setTimeout, clearTimeout, console,
       fetch: async (url, options) => { captured.push({ url, body: JSON.parse(options.body) }); return { ok: true } }
     }

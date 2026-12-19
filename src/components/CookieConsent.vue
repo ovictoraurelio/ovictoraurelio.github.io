@@ -42,11 +42,15 @@ export default {
   methods: {
     getCookie(name) {
       const prefix = name + '='
-      return document.cookie
-        .split(';')
-        .map((item) => item.trim())
-        .find((item) => item.startsWith(prefix))
-        ?.slice(prefix.length)
+      try {
+        return document.cookie
+          .split(';')
+          .map((item) => item.trim())
+          .find((item) => item.startsWith(prefix))
+          ?.slice(prefix.length)
+      } catch (_error) {
+        return undefined
+      }
     },
     dismissNotice() {
       this.showConsent = false
@@ -67,7 +71,11 @@ export default {
         'SameSite=Lax'
       ]
       if (window.location.protocol === 'https:') attributes.push('Secure')
-      document.cookie = attributes.join('; ')
+      try {
+        document.cookie = attributes.join('; ')
+      } catch (_error) {
+        /* The browser may block writes. Hide only the current notice. */
+      }
       this.showConsent = false
     },
     hasAcceptedCookies() {

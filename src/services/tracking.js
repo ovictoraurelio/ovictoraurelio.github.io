@@ -203,8 +203,21 @@ export function detectBrowser(userAgent = '') {
   return 'Desconhecido'
 }
 
+const hasAcceptedCookies = () => {
+  try {
+    const prefix = 'cookiesAccepted='
+    const cookie = document.cookie
+      .split(';')
+      .map((item) => item.trim())
+      .find((item) => item.startsWith(prefix))
+    return cookie?.slice(prefix.length).toLowerCase() === 'true'
+  } catch (_error) {
+    return false
+  }
+}
+
 export async function trackPageView(route) {
-  if (!isBrowser || isLocalTrackingRequest()) {
+  if (!isBrowser || isLocalTrackingRequest() || !hasAcceptedCookies()) {
     return false
   }
 
