@@ -1,7 +1,7 @@
 <template>
   <footer class="site-footer">
     <div class="site-shell">
-      <div class="footer-top">
+      <div class="footer-top" @focusin="keepCalendarLinkVisible">
         <div>
           <RouterLink class="brand" to="/"
             ><span class="brand-mark" aria-hidden="true">va<span>.</span></span
@@ -40,6 +40,43 @@ export default {
       { name: 'GitHub', link: 'https://github.com/ovictoraurelio' },
       { name: 'Instagram', link: 'https://instagram.com/ovictoraurelio' }
     ]
-  })
+  }),
+  methods: {
+    keepCalendarLinkVisible({ target }) {
+      const main = document.querySelector('#main-content:has(.calendar-panel)')
+      if (!main || !target.matches('a:focus-visible')) return
+
+      // Anchor the viewport to the footer while the embed changes height.
+      // Restore normal anchoring as soon as the reader scrolls away.
+      const controller = new AbortController()
+      const stop = () => {
+        main.style.removeProperty('overflow-anchor')
+        controller.abort()
+      }
+      main.style.overflowAnchor = 'none'
+      const options = { signal: controller.signal, passive: true }
+      target.addEventListener('blur', stop, options)
+      window.addEventListener('wheel', stop, options)
+      window.addEventListener('pointerdown', stop, options)
+      window.addEventListener(
+        'keydown',
+        ({ key }) => {
+          if (
+            [
+              'ArrowUp',
+              'ArrowDown',
+              'PageUp',
+              'PageDown',
+              'Home',
+              'End',
+              ' '
+            ].includes(key)
+          )
+            stop()
+        },
+        options
+      )
+    }
+  }
 }
 </script>

@@ -952,6 +952,14 @@ summary::-webkit-details-marker {
   padding: 22px;
   box-shadow: 0 8px 40px #292e291a;
 }
+/* Leave room for the notice at the end of the calendar, including its footer. */
+#main-content:has(.calendar-page) ~ .cookie-consent-banner {
+  position: sticky;
+  margin: 0 20px 20px;
+}
+#main-content:has(.calendar-page) + .site-footer:has(+ .cookie-consent-banner) a {
+  scroll-margin-bottom: 50vh;
+}
 .cookie-consent-banner h2 {
   font-size: 16px;
   letter-spacing: -0.02em;
@@ -1761,6 +1769,9 @@ summary::-webkit-details-marker {
     left: 12px;
     width: calc(100% - 24px);
     padding: 18px;
+  }
+  #main-content:has(.calendar-page) ~ .cookie-consent-banner {
+    margin: 0 12px 12px;
   }
   .page-intro {
     padding-top: 42px;
