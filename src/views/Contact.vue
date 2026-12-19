@@ -325,8 +325,13 @@ export default {
       if (before.top < 0 || before.bottom > window.innerHeight) return
       this.$nextTick(() => {
         if (document.activeElement !== link) return
-        const bottom = link.getBoundingClientRect().bottom + 7
-        if (bottom > window.innerHeight) window.scrollBy(0, Math.ceil(bottom - window.innerHeight))
+        const rect = link.getBoundingClientRect()
+        const notice = document.querySelector('.cookie-consent-banner')?.getBoundingClientRect()
+        const limit = notice && rect.right > notice.left && rect.left < notice.right
+          ? notice.top
+          : window.innerHeight
+        const overlap = rect.bottom + 7 - limit
+        if (overlap > 0) window.scrollBy(0, Math.ceil(overlap))
       })
     },
     hasInput(value) {
