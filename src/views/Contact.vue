@@ -24,6 +24,7 @@
       </aside>
       <form
         class="contact-form"
+        @focusin="revealControl"
         @submit.prevent="submitForm"
         @invalid.capture="recordNativeInvalid"
         @input="updateValidation"
@@ -151,6 +152,7 @@
         </fieldset>
         <div
           v-if="formStatus"
+          ref="status"
           class="form-status"
           :class="formStatus.type"
           :role="formStatus.type === 'error' ? 'alert' : 'status'">
@@ -272,6 +274,7 @@ export default {
         message: ''
       },
       isSubmitting: false,
+      privacyFocusY: null,
       formStatus: null,
       validationErrorKey: null,
       nativeInvalidFields: {}
@@ -287,6 +290,32 @@ export default {
     }
   },
   methods: {
+    revealControl({ target }) {
+      // Measure after the browser has scrolled the newly focused control.
+      requestAnimationFrame(() => {
+        if (!target.matches(':focus-visible')) return
+        this.scrollAboveNotice(target)
+        // Preserve the link only until the visitor scrolls away from it.
+        if (this.isSubmitting && target.matches('.form-submit a')) {
+          this.privacyFocusY = window.scrollY
+        }
+      })
+    },
+    scrollAboveNotice(target) {
+      const notice = document.querySelector('.cookie-consent-banner')
+      if (!notice) return
+      const banner = notice.getBoundingClientRect()
+      const control = target.getBoundingClientRect()
+      if (control.right <= banner.left || control.left >= banner.right) return
+
+      const header = document.querySelector('.site-header')
+      const top = header?.getBoundingClientRect().bottom || 0
+      const label = target.labels?.[0] || target
+      const above = label.getBoundingClientRect().top - top - 8
+      const below = control.bottom + 8 - banner.top
+      if (above < 0) window.scrollBy(0, above)
+      else if (below > 0) window.scrollBy(0, Math.min(above, below))
+    },
     recordNativeInvalid(event) {
       this.nativeInvalidFields[event.target.name] = true
     },
@@ -301,6 +330,30 @@ export default {
       this.validationErrorKey = null
       this.nativeInvalidFields = {}
     },
+    revealStatus(previousY) {
+      const status = this.$refs.status
+      if (!status) return
+      // On narrow screens the browser can anchor to the aside below the form.
+      const panel = status.getBoundingClientRect()
+      const shift = window.scrollY - previousY
+      if (document.activeElement !== document.body) {
+        if (shift) window.scrollBy(0, -shift)
+        return
+      }
+
+      const range = document.createRange()
+      range.selectNodeContents(status)
+      const text = range.getBoundingClientRect()
+      const banner = document
+        .querySelector('.cookie-consent-banner')
+        ?.getBoundingClientRect()
+      const bottom =
+        banner && text.left < banner.right && text.right > banner.left
+          ? banner.top
+          : window.innerHeight
+      const delta = text.bottom + shift > bottom ? panel.bottom - bottom : -shift
+      if (delta) window.scrollBy(0, delta)
+    },
     async submitForm() {
       if (this.isSubmitting) return
       this.formStatus = null
@@ -311,6 +364,8 @@ export default {
         )
         return
       }
+      const submitY = window.scrollY
+      this.privacyFocusY = null
       this.isSubmitting = true
       for (const field of Object.keys(FIELD_LIMITS)) {
         this.formData[field] = sanitizeText(
@@ -352,6 +407,17 @@ export default {
         }
       } finally {
         this.isSubmitting = false
+        // Leave the page alone if the visitor moved on while awaiting the reply.
+        const y = window.scrollY
+        const active = document.activeElement
+        if (
+          (active === document.body && y === submitY) ||
+          (y === this.privacyFocusY &&
+            this.$el.contains(active) &&
+            active.matches('.form-submit a'))
+        ) {
+          this.$nextTick(() => this.revealStatus(y))
+        }
       }
     }
   }
