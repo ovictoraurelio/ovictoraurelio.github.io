@@ -20,6 +20,7 @@
             ref="projectSearch"
             v-model="searchQuery"
             type="search"
+            :data-search-active="normalizedQuery ? '' : null"
             :maxlength="searchLimit"
             aria-describedby="project-search-hint"
             aria-controls="project-results" />
@@ -394,10 +395,9 @@ export default {
     },
     async copySearchLink() {
       this.syncSearchUrl()
-      await this.copyLink(
-        publicProjectUrl(new URL(window.location.href)),
-        'search'
-      )
+      const url = new URL(window.location.href)
+      if (!url.hash) url.hash = '#projects'
+      await this.copyLink(publicProjectUrl(url), 'search')
     },
     async copyLink(url, projectId) {
       const version = ++this.copyVersion
