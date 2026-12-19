@@ -1,6 +1,6 @@
 import { ViteSSG } from 'vite-ssg'
 import { createI18n } from 'vue-i18n'
-import { reactive, ref, watch } from 'vue'
+import { nextTick, reactive, ref, watch } from 'vue'
 
 import App from './App.vue'
 import 'virtual:windi.css'
@@ -186,7 +186,32 @@ export const createApp = ViteSSG(
     routes,
     scrollBehavior(to, from, savedPosition) {
       if (savedPosition) return savedPosition
-      return to.hash ? { el: to.hash, top: 110 } : { top: 0 }
+      const position = to.hash ? { el: to.hash, top: 110 } : { top: 0 }
+      if (from.matched.length || to.hash !== '#projects') return position
+
+      // The initial render supplies both the search value and the cookie notice.
+      return nextTick(() => {
+        const field = document.getElementById('project-search')
+        const section = document.getElementById('projects')
+        if (!section || !field?.hasAttribute('data-search-active')) return position
+        const notice = document.querySelector('.cookie-consent-banner')
+        const bottom = notice?.getBoundingClientRect().top ?? window.innerHeight
+        const offset =
+          field.getBoundingClientRect().bottom - section.getBoundingClientRect().top
+        // Leave room for the focus outline without moving focus.
+        if (position.top + offset + 8 > bottom) {
+          position.top = bottom - offset - 8
+          // Native fragment navigation can run again after the router scroll.
+          section.style.scrollMarginTop = position.top + 'px'
+          const reset = () =>
+            requestAnimationFrame(() => {
+              section.style.removeProperty('scroll-margin-top')
+            })
+          if (document.readyState === 'complete') reset()
+          else window.addEventListener('load', reset, { once: true })
+        }
+        return position
+      })
     }
   },
   ({ app, head, router, isClient }) => {

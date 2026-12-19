@@ -2083,3 +2083,11 @@ summary::-webkit-details-marker {
 .hero-portrait {
   align-self: start;
 }
+
+/* Keep Tab from scrolling the shared search back under the notice. */
+@media (max-width: 800px) and (max-height: 440px) {
+  :where(.app-container:has(> .cookie-consent-banner) #projects:target)
+    #project-search[data-search-active] {
+    scroll-margin-block-start: 80px;
+  }
+}

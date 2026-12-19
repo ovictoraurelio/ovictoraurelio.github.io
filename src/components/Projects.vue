@@ -20,6 +20,7 @@
             ref="projectSearch"
             v-model="searchQuery"
             type="search"
+            :data-search-active="normalizedQuery ? '' : null"
             :maxlength="searchLimit"
             aria-describedby="project-search-hint"
             aria-controls="project-results" />
