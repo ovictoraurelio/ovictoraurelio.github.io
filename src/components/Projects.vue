@@ -474,13 +474,37 @@ export default {
       if (feedback === this.copyFeedback && this.$refs.copySearch)
         this.showTouchResult(this.$refs.copySearch)
     },
-    showTouchResult(button) {
-      if (!window.matchMedia('(min-width: 560px) and (max-width: 600px) and (max-height: 360px)').matches) return
+    async showTouchResult(button) {
+      if (!window.matchMedia('(min-width: 560px) and (max-height: 360px)').matches) return
       const area = this.$refs.searchFeedback
       const notice = document.querySelector('.cookie-consent-banner')
       const top = document.querySelector('header').getBoundingClientRect().bottom
-      const bottom = notice?.getBoundingClientRect().top ?? window.innerHeight
-      if (area.getBoundingClientRect().bottom <= bottom) return
+      const banner = notice?.getBoundingClientRect()
+      const bottom = banner?.top ?? window.innerHeight
+      const bounds = area.getBoundingClientRect()
+      if (bounds.bottom <= bottom) return
+
+      // Use the free column beside the notice without moving the controls.
+      if (window.matchMedia('(min-width: 601px)').matches) {
+        const inset = banner ? Math.max(0, banner.right + 12 - bounds.left) : 0
+        if (bounds.width - inset < 120) return
+        this.copyFeedback.compact = true
+        this.copyFeedback.layout = { 'touch-flow': true }
+        this.copyFeedback.position = { '--result-inset': inset + 'px' }
+        if (banner || this.copyFeedback.status !== 'manual') return
+
+        // Only lift the address if it fits beside the result count.
+        const feedback = this.copyFeedback
+        await this.$nextTick()
+        if (feedback !== this.copyFeedback || !feedback.layout) return
+        const field = area.querySelector('input').getBoundingClientRect()
+        if (field.bottom <= bottom) return
+        const count = area.previousElementSibling.getBoundingClientRect()
+        const target = button.parentElement.getBoundingClientRect().bottom + 8
+        if (field.left >= count.right + 8 && target + field.height <= bottom)
+          feedback.position['--link-shift'] = target - field.top + 'px'
+        return
+      }
 
       // Never borrow horizontal space from the field or either action.
       const controls = button.parentElement
@@ -652,6 +676,30 @@ export default {
   .project-search-controls [aria-busy='true']::before {
     animation: none;
   }
+}
+.touch-flow .project-share {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 8px;
+  margin-left: var(--result-inset);
+}
+.touch-flow .search-copy-status {
+  margin: 0;
+  line-height: 16px;
+}
+.touch-flow .project-share label {
+  position: absolute;
+  clip-path: inset(50%);
+}
+.touch-flow .project-search-status {
+  width: fit-content;
+}
+.touch-flow #project-search-link {
+  translate: 0 var(--link-shift, 0);
+  flex: 1 0 120px;
+  margin: 0;
+  outline-offset: -2px;
 }
 @media (min-width: 560px) and (max-width: 600px) and (max-height: 360px) {
   .touch-result {

@@ -148,3 +148,79 @@ for (const edge of ['top', 'bottom']) {
     })).toBe(true)
   })
 }
+
+for (const locale of ['pt', 'en']) {
+  for (const initialTop of [null, 170, 205]) {
+    const notice = initialTop === null
+    test(`resposta por toque em 620px (${locale}, ${notice ? 'aviso' : 'topo ' + initialTop})`, async ({ page, context, baseURL }) => {
+      await page.setViewportSize({ width: 620, height: 320 })
+      if (!notice) await context.addCookies([{ url: baseURL, name: 'cookiesAccepted', value: 'true' }])
+      await page.addInitScript(lang => {
+        localStorage.setItem('preferredLocale', lang)
+        window.writes = []
+        Object.defineProperty(navigator, 'clipboard', {
+          value: { writeText: url => new Promise((resolve, reject) => {
+            window.writes.push(url)
+            window.finish = ok => ok ? resolve() : reject(new DOMException('Denied', 'NotAllowedError'))
+          }) }
+        })
+      }, locale)
+      await page.goto('/?keep=a&projectSearch=CEP&keep=b#projects')
+      const copy = page.locator('.project-search-controls button:last-child')
+      await expect(page.locator('header.is-enhanced')).toBeVisible()
+      await copy.evaluate((el, initialTop) => {
+        const header = document.querySelector('header').getBoundingClientRect()
+        const y = document.querySelector('.cookie-consent-banner') ? header.bottom + 2 : initialTop
+        window.scrollBy(0, el.getBoundingClientRect().top - y)
+      }, initialTop)
+      const exposed = async locator => locator.evaluate(el => {
+        const r = el.getBoundingClientRect()
+        const banner = document.querySelector('.cookie-consent-banner')?.getBoundingClientRect()
+        const top = document.querySelector('header').getBoundingClientRect().bottom
+        const x = r.left + r.width / 2
+        const y = r.top + r.height / 2
+        if (r.top < top || r.bottom > innerHeight || r.left < 0 || r.right > innerWidth ||
+          (banner && r.left < banner.right && r.bottom > banner.top) ||
+          !el.contains(document.elementFromPoint(x, y))) return null
+        return [x, y]
+      })
+      const point = await exposed(copy)
+      expect(point).not.toBeNull()
+      const source = () => page.evaluate(() => [scrollY, location.href, history.length, history.state])
+      const before = await source()
+      const link = 'https://victoraurelio.com/?keep=a&projectSearch=CEP&keep=b#projects'
+      for (const success of [true, false]) {
+        await page.touchscreen.tap(...point)
+        await expect(copy).toHaveAttribute('aria-busy', 'true')
+        await page.touchscreen.tap(...point)
+        await page.evaluate(async ok => {
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+          window.finish(ok)
+        }, success)
+        const status = page.locator('.search-copy-status')
+        await expect(status).toHaveText(success
+          ? (locale === 'pt' ? 'Link copiado.' : 'Link copied.')
+          : (locale === 'pt' ? 'Não foi possível copiar. Selecione o link e copie manualmente.' : 'Could not copy. Select the link and copy it manually.'))
+        expect(await exposed(status)).not.toBeNull()
+        await expect(copy).toBeFocused()
+        expect(await source()).toEqual(before)
+      }
+      const manual = page.locator('#project-search-link')
+      const address = await exposed(manual)
+      expect(address).not.toBeNull()
+      expect(await manual.evaluate(el => {
+        const count = document.createRange()
+        count.selectNodeContents(document.querySelector('.project-search-status'))
+        const rect = el.getBoundingClientRect()
+        const text = count.getBoundingClientRect()
+        return rect.height >= 48 && (rect.top >= text.bottom || rect.left >= text.right)
+      })).toBe(true)
+      await page.touchscreen.tap(...address)
+      expect(await source()).toEqual(before)
+      expect(await manual.evaluate(el => el.value.slice(el.selectionStart, el.selectionEnd))).toBe(link)
+      expect(await page.evaluate(() => window.writes)).toEqual([link, link])
+      await expect(page.getByRole('searchbox')).toHaveValue('CEP')
+      await expect(page.locator('.cookie-consent-banner')).toHaveCount(notice ? 1 : 0)
+    })
+  }
+}
