@@ -7,15 +7,23 @@
       @click="projectHistory.onSkip"
       >{{ $t('ui.skip') }}</a
     >
-    <SiteHeader />
-    <main id="main-content" tabindex="-1"><RouterView /></main>
+    <SiteHeader
+      @pointerdown="projectHistory.touch = $event.pointerType === 'touch'"
+      @keydown="projectHistory.touch = false" />
+    <main id="main-content" tabindex="-1" @focusin="rememberSearch">
+      <RouterView />
+    </main>
     <Footer />
     <CookieConsent />
   </div>
 </template>
 
 <script>
-import { createProjectHistory } from './utils/project-history'
+import {
+  createProjectHistory,
+  searchControl,
+  visibleControl
+} from './utils/project-history'
 import SiteHeader from './components/SiteHeader.vue'
 import Footer from './components/Footer.vue'
 import CookieConsent from './components/CookieConsent.vue'
@@ -41,7 +49,25 @@ export default {
         document.activeElement !== document.body
       )
         return
-      const { focusId, focusDetails } = this.projectHistory.current || {}
+      const { focusId, focusDetails, searchAction, touch } =
+        this.projectHistory.current || {}
+      if (searchAction && from === '/contact') {
+        const field = this.$el.querySelector('#project-search')
+        const control = searchControl(searchAction) || field
+        // On touch, Tab should reach the field without opening the keyboard on Back.
+        const target = touch && control === field ? field?.parentElement : control
+        if (target) {
+          // Wait for the router's scroll. Content above Projects may have collapsed.
+          const previous = document.activeElement
+          await new Promise(requestAnimationFrame)
+          if (!target.isConnected || document.activeElement !== previous) return
+          if (!visibleControl(control))
+            control.scrollIntoView({ block: 'center', behavior: 'instant' })
+          if (target !== control) target.tabIndex = -1
+          target.focus({ preventScroll: true })
+          return
+        }
+      }
       const reading =
         focusId &&
         document
@@ -72,6 +98,14 @@ export default {
   },
   mounted() {
     trackPageView(this.$route)
+  },
+  methods: {
+    rememberSearch({ target }) {
+      // Header navigation must not erase the last control used in the content.
+      this.projectHistory.searchAction = target.matches('.project-search-controls')
+        ? 'field'
+        : target.dataset.searchAction
+    }
   }
 }
 </script>

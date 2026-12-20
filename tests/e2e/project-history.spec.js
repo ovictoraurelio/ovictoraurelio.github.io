@@ -271,3 +271,132 @@ test.describe('salto nativo sem Navigation API', () => {
     })
   }
 })
+
+for (const [locale, width, height] of [['pt-BR', 1280, 900], ['en-US', 320, 568]]) {
+  const touch = width === 320
+  test.describe(`retorno à busca em ${locale}, ${width}px`, () => {
+    test.use({ locale, viewport: { width, height }, hasTouch: touch, isMobile: touch })
+
+    for (const term of ['', 'MAT']) {
+      test(`continua a edição após Contato com busca ${term || 'vazia'}`, async ({ page }) => {
+        await page.goto('/#history')
+        await expect(page.locator('.site-header')).toHaveClass(/is-enhanced/)
+        const search = page.getByRole('searchbox')
+        await search.evaluate(el => el.scrollIntoView({ block: 'center' }))
+        if (touch) await search.tap()
+        else await search.click()
+        await page.keyboard.type(term)
+        const url = page.url()
+        const top = await position(search)
+        const results = await page.locator('.project-card h3').allTextContents()
+        if (touch) await page.locator('.menu-toggle').tap()
+        if (touch) await page.locator('.mobile-contact').tap()
+        else await page.locator('.header-contact').click()
+        await expect(page).toHaveURL(/\/contact$/)
+        await page.goBack()
+        await expect(page).toHaveURL(url)
+        expect(Math.abs(await position(search) - top)).toBeLessThan(2)
+        await expect(search).toHaveValue(term)
+        await expect(page.locator('.project-card h3')).toHaveText(results)
+        if (touch) {
+          await expect(search).not.toBeFocused()
+          await page.keyboard.press('Tab')
+          expect(await search.evaluate(el => document.activeElement === el)).toBe(true)
+          await page.keyboard.press('ArrowRight')
+        }
+        await page.keyboard.type(term ? 'LAB' : 'MATLAB')
+        expect(await search.inputValue()).toBe('MATLAB')
+        await expect(search).toBeFocused()
+        await expect(page.locator('.project-card h3')).toHaveText('Energia Consumida')
+        expect(new URL(page.url()).hash).toBe('#history')
+        await page.keyboard.press('Tab')
+        const name = locale === 'en-US' ? 'Clear search' : 'Limpar busca'
+        await expect(page.getByRole('button', { name, exact: true })).toBeFocused()
+      })
+    }
+  })
+}
+
+test('a última ação da busca prevalece sobre o campo ao voltar', async ({ page }) => {
+  await page.goto('/#history')
+  const search = page.getByRole('searchbox')
+  await search.evaluate(el => el.scrollIntoView({ block: 'center' }))
+  await search.click()
+  await page.keyboard.type('MAT')
+  await page.keyboard.press('Tab')
+  const clear = page.getByRole('button', { name: 'Limpar busca', exact: true })
+  await expect(clear).toBeFocused()
+  await page.locator('.header-contact').click()
+  await expect(page).toHaveURL(/\/contact$/)
+  await page.goBack()
+  await position(search)
+  await expect(clear).toBeFocused({ timeout: 1500 })
+  await page.keyboard.press('Shift+Tab')
+  await expect(search).toBeFocused()
+})
+
+test('a busca continua visível quando muda a altura antes de Projetos', async ({ page }) => {
+  await page.goto('/#history')
+  await page.locator('.timeline button').click()
+  const search = page.getByRole('searchbox')
+  await search.evaluate(el => el.scrollIntoView({ block: 'center' }))
+  await search.click()
+  await page.keyboard.type('MAT')
+  await page.locator('.header-contact').click()
+  await expect(page).toHaveURL(/\/contact$/)
+  await page.goBack()
+  await position(search)
+  await expect(search).toBeFocused({ timeout: 1500 })
+  expect(await search.evaluate(el => {
+    const r = el.getBoundingClientRect()
+    return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === el
+  })).toBe(true)
+  await page.keyboard.type('LAB')
+  await expect(search).toHaveValue('MATLAB')
+})
+
+for (const [locale, action, expected, language] of [
+  ['pt-BR', 'Limpar busca', 'Clear search', 'English'],
+  ['en-US', 'Copy search link', 'Copiar link da busca', 'Português'],
+  ['en-US', 'Clear search', 'Limpar busca', 'Português'],
+  ['pt-BR', 'Copiar link da busca', 'Copy search link', 'English'],
+  ['en-US', 'Clear search', 'Clear search', null]
+]) {
+  test.describe(`ação da busca em ${locale}: ${action} → ${expected}`, () => {
+    test.use({ locale, viewport: { width: 1280, height: 900 } })
+    test('Enter executa apenas a ação escolhida antes de Contato', async ({ page }) => {
+      await page.addInitScript(() => {
+        window.writes = 0
+        Object.defineProperty(navigator, 'clipboard', {
+          value: { writeText: async () => { window.writes++ } }
+        })
+      })
+      await page.goto('/#history')
+      await expect(page.locator('.site-header')).toHaveClass(/is-enhanced/)
+      const search = page.getByRole('searchbox')
+      const button = name => page.getByRole('button', { name, exact: true })
+      await search.evaluate(el => el.scrollIntoView({ block: 'center' }))
+      await search.click()
+      await page.keyboard.type('tarifação')
+      await page.keyboard.press('Tab')
+      if (action === 'Clear search' || action === 'Copiar link da busca')
+        await page.keyboard.press('Tab')
+      await expect(button(action)).toBeFocused()
+      const url = page.url()
+      await page.locator('.header-contact').click()
+      await expect(page).toHaveURL(/\/contact$/)
+      if (language) await button(language).click()
+      await page.goBack()
+      await expect(page).toHaveURL(url)
+      await expect(search).toHaveValue('tarifação')
+      await expect(page.locator('.project-card')).toHaveCount(language === 'Português' ? 1 : 0)
+      await expect(button(expected)).toBeFocused({ timeout: 1500 })
+      expect(await page.evaluate(() => window.writes)).toBe(0)
+      await page.keyboard.press('Enter')
+      const copy = expected === 'Copy search link' || expected === 'Copiar link da busca'
+      await expect(search).toHaveValue(copy ? 'tarifação' : '')
+      expect(await page.evaluate(() => window.writes)).toBe(copy ? 1 : 0)
+      if (!copy) await expect(search).toBeFocused()
+    })
+  })
+}

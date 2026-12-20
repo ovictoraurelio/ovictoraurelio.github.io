@@ -19,6 +19,7 @@
             id="project-search"
             ref="projectSearch"
             v-model="searchQuery"
+            data-search-action="field"
             type="search"
             :maxlength="searchLimit"
             aria-describedby="project-search-hint"
@@ -27,6 +28,7 @@
             v-if="searchQuery && visibleProjects.length"
             class="button button-outline"
             type="button"
+            data-search-action="clear"
             @click="clearSearch">
             {{ $t('ui.projects.clearSearch') }}
           </button>
@@ -35,6 +37,7 @@
             class="button button-outline"
             type="button"
             :disabled="copyFeedback.status === 'pending'"
+            data-search-action="copy"
             @click="copySearchLink">
             {{ $t('ui.projects.copySearchLink') }}
           </button>
@@ -82,6 +85,7 @@
         <button
           class="button button-outline"
           type="button"
+          data-search-action="clear"
           @click="clearSearch">
           {{ $t('ui.projects.clearSearch') }}
         </button>
@@ -193,6 +197,7 @@
 </template>
 
 <script>
+import { searchControl, visibleControl } from '../utils/project-history'
 import AppIcon from './AppIcon.vue'
 import {
   PROJECT_SEARCH_PARAM,
@@ -376,8 +381,16 @@ export default {
       else if (rect.bottom > bottom(rect) - gap)
         window.scrollBy(0, rect.bottom - bottom(rect) + gap)
     },
-    captureReading() {
+    captureReading(to) {
       const expanded = [...this.expandedItems]
+      const { searchAction, touch } = this.projectHistory
+      if (
+        to.path === '/contact' &&
+        searchAction &&
+        visibleControl(searchControl(searchAction))
+      ) {
+        return { showAll: this.showAll, expanded, searchAction, touch }
+      }
       const { top, bottom } = projectViewport()
       // Prefer the latest open description still in the unobstructed viewport.
       for (const id of [...expanded].reverse()) {
