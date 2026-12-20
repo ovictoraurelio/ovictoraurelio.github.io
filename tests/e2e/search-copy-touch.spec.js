@@ -189,6 +189,13 @@ for (const locale of ['pt', 'en']) {
       const source = () => page.evaluate(() => [scrollY, location.href, history.length, history.state])
       const before = await source()
       const link = 'https://victoraurelio.com/?keep=a&projectSearch=CEP&keep=b#projects'
+      const expectResult = async success => {
+        const status = page.locator('.search-copy-status')
+        await expect(status).toHaveText(success
+          ? (locale === 'pt' ? 'Link copiado.' : 'Link copied.')
+          : (locale === 'pt' ? 'Não foi possível copiar. Selecione o link e copie manualmente.' : 'Could not copy. Select the link and copy it manually.'))
+        expect(await exposed(status)).not.toBeNull()
+      }
       for (const success of [true, false]) {
         await page.touchscreen.tap(...point)
         await expect(copy).toHaveAttribute('aria-busy', 'true')
@@ -197,11 +204,7 @@ for (const locale of ['pt', 'en']) {
           await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
           window.finish(ok)
         }, success)
-        const status = page.locator('.search-copy-status')
-        await expect(status).toHaveText(success
-          ? (locale === 'pt' ? 'Link copiado.' : 'Link copied.')
-          : (locale === 'pt' ? 'Não foi possível copiar. Selecione o link e copie manualmente.' : 'Could not copy. Select the link and copy it manually.'))
-        expect(await exposed(status)).not.toBeNull()
+        await expectResult(success)
         await expect(copy).toBeFocused()
         expect(await source()).toEqual(before)
       }
@@ -235,6 +238,27 @@ for (const locale of ['pt', 'en']) {
       expect(await page.evaluate(() => window.writes)).toEqual([link, link])
       await expect(page.getByRole('searchbox')).toHaveValue('CEP')
       await expect(page.locator('.cookie-consent-banner')).toHaveCount(notice ? 1 : 0)
+
+      // Return from the address without moving the page to reveal the next response.
+      for (const success of [false, true]) {
+        await page.keyboard.press('Shift+Tab')
+        await expect(copy).toBeFocused()
+        const retry = await source()
+        await page.keyboard.press('Enter')
+        await expect(copy).toHaveAttribute('aria-busy', 'true')
+        await page.keyboard.press('Enter')
+        await page.evaluate(ok => window.finish(ok), success)
+        await expectResult(success)
+        await expect(copy).toBeFocused()
+        expect(await source()).toEqual(retry)
+        if (!success) {
+          expect(await exposed(manual)).not.toBeNull()
+          await page.keyboard.press('Tab')
+          await expect(manual).toBeFocused()
+          expect(await manual.evaluate(el => el.value.slice(el.selectionStart, el.selectionEnd))).toBe(link)
+        }
+      }
+      expect(await page.evaluate(() => window.writes)).toEqual([link, link, link, link])
     })
   }
 }

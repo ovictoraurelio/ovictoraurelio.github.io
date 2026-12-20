@@ -229,6 +229,7 @@ const PROJECT_IDS = {
   'https://github.com/ovictoraurelio/apiObject': 'project-apiobject',
   'http://victoraurelio.com/cep': 'project-cep'
 }
+const hasResultColumn = () => window.matchMedia('(min-width: 601px)').matches
 const PUBLIC_HOME = 'https://victoraurelio.com/'
 const publicProjectUrl = ({ pathname = '/', search = '', hash = '' }) => {
   const url = new URL(PUBLIC_HOME)
@@ -426,7 +427,8 @@ export default {
       this.syncSearchUrl()
       const url = new URL(window.location.href)
       const attempt = this.copyLink(publicProjectUrl(url), 'search')
-      if (pointerType !== 'touch') return attempt
+      // Keyboard activation can reuse the layout that keeps the focused controls in place.
+      if (pointerType !== 'touch' && (pointerType || !hasResultColumn())) return attempt
 
       // A later gesture takes precedence over revealing the clipboard result.
       const reveal = new AbortController()
@@ -435,7 +437,13 @@ export default {
       const events = [
         'pointerdown', 'keydown', 'scroll', 'focusin', 'popstate', 'resize'
       ]
+      const initialScroll = window.scrollY
       const cancel = (event) => {
+        // Shift+Tab can deliver its scroll event after the next activation.
+        if (event.type === 'scroll' && window.scrollY === initialScroll) return
+        // Repeating the pending action does not change the user's intent.
+        if (event.type === 'keydown' && event.target === currentTarget &&
+          ['Enter', ' '].includes(event.key)) return
         if (event.type !== 'pointerdown' || !currentTarget.contains(event.target))
           reveal.abort()
       }
@@ -507,7 +515,7 @@ export default {
       if (bounds.bottom <= bottom) return
 
       // Use the free column beside the notice without moving the controls.
-      if (window.matchMedia('(min-width: 601px)').matches) {
+      if (hasResultColumn()) {
         const inset = banner ? Math.max(0, banner.right + 12 - bounds.left) : 0
         if (bounds.width - inset < 120) return
         this.copyFeedback.compact = true
