@@ -137,7 +137,12 @@
             </p>
           </div>
           <div class="form-submit">
-            <button class="button" type="submit" :disabled="isSubmitting">
+            <button
+              ref="submitButton"
+              class="button"
+              type="submit"
+              :disabled="isSubmitting"
+              @keydown.enter.space="$event.repeat && $event.preventDefault()">
               {{
                 $t(
                   isSubmitting ? 'contact.form.sending' : 'contact.form.submit'
@@ -166,6 +171,15 @@
 <script>
 import { getDeviceInfo } from '../services/tracking'
 import AppIcon from '../components/AppIcon.vue'
+
+function hasVisibleFocus(element) {
+  try {
+    return element.matches(':focus-visible')
+  } catch (error) {
+    if (error.name === 'SyntaxError') return false
+    throw error
+  }
+}
 
 const REQUEST_TIMEOUT_MS = 8000
 const FIELD_LIMITS = {
@@ -293,7 +307,7 @@ export default {
     revealControl({ target }) {
       // Measure after the browser has scrolled the newly focused control.
       requestAnimationFrame(() => {
-        if (!target.matches(':focus-visible')) return
+        if (!hasVisibleFocus(target)) return
         this.scrollAboveNotice(target)
         // Preserve the link only until the visitor scrolls away from it.
         if (this.isSubmitting && target.matches('.form-submit a')) {
@@ -364,7 +378,16 @@ export default {
         )
         return
       }
-      const submitY = window.scrollY
+      // Disabling the fieldset blurs the keyboard user's submit button.
+      const button = this.$refs.submitButton
+      const retryFromButton = hasVisibleFocus(button)
+      let submitY = window.scrollY
+      if (retryFromButton) {
+        // Removing a previous alert can move the viewport through scroll anchoring.
+        this.$nextTick(() => {
+          submitY = window.scrollY
+        })
+      }
       this.privacyFocusY = null
       this.isSubmitting = true
       for (const field of Object.keys(FIELD_LIMITS)) {
@@ -416,7 +439,18 @@ export default {
             this.$el.contains(active) &&
             active.matches('.form-submit a'))
         ) {
-          this.$nextTick(() => this.revealStatus(y))
+          this.$nextTick(() => {
+            this.revealStatus(y)
+            if (
+              retryFromButton &&
+              this.formStatus.type === 'error' &&
+              document.activeElement === document.body &&
+              document.hasFocus() &&
+              button.isConnected
+            ) {
+              button.focus({ preventScroll: true })
+            }
+          })
         }
       }
     }

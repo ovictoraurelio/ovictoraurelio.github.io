@@ -1,8 +1,15 @@
 const { test, expect } = require('@playwright/test')
 
+const endpoint = process.env.VITE_CONTACT_WEBHOOK ||
+  'https://victoraurelio-736449130143.us-central1.run.app/webhooks/contact-message'
+
 test.use({ serviceWorkers: 'block' })
 
 for (const [width, height, locale, code, action] of [
+  [390, 844, 'pt-BR', 400, 'sem suporte'],
+  [390, 844, 'en-US', 200, 'sem suporte'],
+  [390, 844, 'pt-BR', 400, 'Enter'],
+  [320, 568, 'en-US', 400, 'Space'],
   [390, 844, 'pt-BR', 200, 'aguardar'],
   [320, 568, 'en-US', 400, 'aguardar'],
   [390, 844, 'pt-BR', 400, 'avançar'],
@@ -17,6 +24,19 @@ for (const [width, height, locale, code, action] of [
 
     test('mostra o resultado sem interromper outra ação', async ({ page, context, baseURL }) => {
       const requests = []
+      const errors = []
+      page.on('pageerror', error => errors.push(error.message))
+      if (action === 'sem suporte') {
+        await page.addInitScript(() => {
+          const matches = Element.prototype.matches
+          window.unsupportedFocus = 0
+          Element.prototype.matches = function (selector) {
+            if (selector !== ':focus-visible') return matches.call(this, selector)
+            window.unsupportedFocus++
+            throw new DOMException('Unsupported :focus-visible', 'SyntaxError')
+          }
+        })
+      }
       let release
       const pending = new Promise(resolve => { release = resolve })
       await context.routeWebSocket('**/*', socket => socket.close())
@@ -24,10 +44,11 @@ for (const [width, height, locale, code, action] of [
         const request = route.request()
         const url = new URL(request.url())
         if (url.origin === new URL(baseURL).origin && request.method() === 'GET') return route.continue()
-        if (url.pathname !== '/webhooks/contact-message' || request.method() !== 'POST') return route.abort()
-        requests.push(request)
+        if (request.url() !== endpoint || request.method() !== 'POST') return route.abort()
+        const ordinal = requests.push(request)
         await pending
-        return route.fulfill({ status: code, json: {} })
+        const status = ordinal === 3 ? 200 : code
+        return route.fulfill({ status, json: {} })
       })
       await page.goto('/contact')
       const notice = page.locator('.cookie-consent-banner')
@@ -44,7 +65,19 @@ for (const [width, height, locale, code, action] of [
       const button = page.locator('.form-submit button')
       await expect(button).toBeFocused()
       await page.evaluate(() => new Promise(requestAnimationFrame))
-      await page.keyboard.press('Enter')
+      const before = await page.evaluate(() => window.unsupportedFocus)
+      const retry = action === 'Enter' || action === 'Space'
+      if (action === 'Enter') await page.keyboard.down('Enter')
+      else if (action === 'Space') {
+        const y = await page.evaluate(() => scrollY)
+        await page.keyboard.down('Space')
+        await page.keyboard.down('Space')
+        await page.keyboard.down('Space')
+        await page.evaluate(() => new Promise(requestAnimationFrame))
+        expect(requests).toHaveLength(0)
+        expect(await page.evaluate(() => scrollY)).toBe(y)
+        await page.keyboard.up('Space')
+      } else await page.keyboard.press('Enter')
       const reading = action === 'ler agenda'
       const notePosition = () => page.locator('.meeting-note p').evaluate(el => {
         const range = document.createRange()
@@ -61,6 +94,11 @@ for (const [width, height, locale, code, action] of [
       let note
       let position
       try {
+        if (action === 'sem suporte') {
+          expect(before).toBeGreaterThan(0)
+          expect(await page.evaluate(() => window.unsupportedFocus)).toBeGreaterThan(before)
+          expect(errors).toEqual([])
+        }
         await expect(button).toBeDisabled()
         await expect.poll(() => requests.length).toBe(1)
         if (action === 'avançar' || reading) {
@@ -103,11 +141,41 @@ for (const [width, height, locale, code, action] of [
             text.bottom <= document.querySelector('.cookie-consent-banner').getBoundingClientRect().top
         }
       })
+      if (action === 'sem suporte') {
+        expect(errors).toEqual([])
+        await expect(button).not.toBeFocused()
+        await expect(page.locator('#message')).toHaveValue(code === 200 ? '' : 'Test message')
+        return
+      }
       if (reading) {
         const after = await notePosition()
         expect(after.visible).toBe(true)
         expect(Math.abs(after.top - note.top)).toBeLessThan(1)
         await expect(page.locator('.form-submit a')).toBeFocused()
+        return
+      }
+      if (retry) {
+        expect(result.visible).toBe(true)
+        expect(await button.evaluate(el => el.matches(':focus-visible'))).toBe(true)
+        if (action === 'Enter') {
+          // Auto-repeat after a fast error must not send a second message.
+          await page.keyboard.down('Enter')
+          await page.keyboard.up('Enter')
+          await expect(button).toBeEnabled()
+          await expect(status).toHaveAttribute('role', 'alert')
+        }
+        const failedAgain = page.waitForResponse(response =>
+          response.request() === requests[1] && response.status() === 400
+        )
+        await page.keyboard.press(action)
+        await failedAgain
+        await expect(button).toBeFocused()
+        await expect(status).toHaveAttribute('role', 'alert')
+        expect(requests).toHaveLength(2)
+        await page.keyboard.press(action)
+        await expect(status).toHaveAttribute('role', 'status')
+        expect(requests).toHaveLength(3)
+        expect((await requests[2].response()).status()).toBe(200)
         return
       }
       if (action === 'aguardar') expect(result.visible).toBe(true)
