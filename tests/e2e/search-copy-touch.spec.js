@@ -209,6 +209,14 @@ for (const locale of ['pt', 'en']) {
         expect(await source()).toEqual(before)
       }
       const manual = page.locator('#project-search-link')
+      if (notice) {
+        const targets = page.locator('#project-search-link, .cookie-consent-banner :is(button, a)')
+        await expect(targets).toHaveCount(4)
+        expect(await targets.evaluateAll(elements => elements.every(el => {
+          const r = el.getBoundingClientRect()
+          return el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2))
+        }))).toBe(true)
+      }
       const address = await exposed(manual)
       expect(address).not.toBeNull()
       expect(await manual.evaluate(el => {

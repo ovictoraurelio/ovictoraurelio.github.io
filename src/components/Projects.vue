@@ -594,12 +594,13 @@ export default {
 
       // Use the free column beside the notice without moving the controls.
       if (hasResultColumn()) {
-        const inset = banner ? Math.max(0, banner.right + 12 - bounds.left) : 0
-        if (bounds.width - inset < 120) return
+        const side = banner ? Math.max(0, banner.right + 12 - bounds.left) : 0
+        // If the field cannot fit beside the notice, use the space above it.
+        const inset = bounds.width - side >= 120 ? side : 0
         this.copyFeedback.compact = true
-        this.copyFeedback.layout = { 'touch-flow': true }
+        this.copyFeedback.layout = { 'touch-flow': true, 'touch-tight': !!banner && !inset }
         this.copyFeedback.position = { '--result-inset': inset + 'px' }
-        if (banner) return
+        if (inset) return
 
         const feedback = this.copyFeedback
         await this.$nextTick()
@@ -608,9 +609,11 @@ export default {
         const field = area.querySelector('input')?.getBoundingClientRect()
         if (field && field.bottom > bottom) {
           const count = area.previousElementSibling.getBoundingClientRect()
-          const target = button.parentElement.getBoundingClientRect().bottom + 8
-          if (field.left >= count.right + 8 && target + field.height <= bottom)
-            feedback.position['--link-shift'] = target - field.top + 'px'
+          const start = button.parentElement.getBoundingClientRect().bottom
+          const space = bottom - start - field.height
+          const gap = banner ? Math.min(8, Math.max(0, space / 2)) : 8
+          if (field.left >= count.right + 8 && space >= gap)
+            feedback.position['--link-shift'] = start + gap - field.top + 'px'
         }
         if (message.bottom > bottom)
           this.fitAboveSearch(feedback, message, field, top)
@@ -814,6 +817,9 @@ export default {
   align-items: flex-start;
   gap: 8px;
   margin-left: var(--result-inset);
+}
+.touch-tight :is(.project-search-status, .project-share) {
+  margin-top: 4px;
 }
 .touch-flow .search-copy-status {
   translate: 0 var(--message-shift, 0);
