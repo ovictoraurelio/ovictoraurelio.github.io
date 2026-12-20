@@ -29,7 +29,7 @@
             )
           }}
         </p>
-        <article class="timeline-row">
+        <article class="timeline-row" @focusin="readingIndex = index">
           <div class="timeline-meta">
             <span
               class="timeline-dot"
@@ -84,11 +84,91 @@ export default {
       return this.showAll ? this.histories : this.histories.slice(0, 3)
     }
   },
+  mounted() {
+    this.readingIndex = null
+    // Clear before a row's focusin records its index. Header navigation stays outside main.
+    const main = this.$el.closest('main')
+    const clearReading = () => {
+      this.readingIndex = null
+    }
+    main.addEventListener('focusin', clearReading, true)
+    this.removeReadingListener = () =>
+      main.removeEventListener('focusin', clearReading, true)
+
+    // Only remember a departure to Contact, for this browser entry in this app.
+    let position = window.history.state?.position
+    this.removeGuard = this.$router.afterEach((to, from, failure) => {
+      if (failure) return
+      const next = window.history.state?.position
+      if (to.path === '/contact' && next === position + 1) {
+        // A new branch can reuse an ordinal after a multi-entry Back.
+        if (this.showAll) this.$expandedTimelines.set(position, this.readingIndex)
+        else this.$expandedTimelines.delete(position)
+      }
+      position = next
+    })
+    const index = this.$expandedTimelines.get(position)
+    if (
+      !this.$expandedTimelines.delete(position) ||
+      window.history.state.forward !== '/contact'
+    )
+      return
+    this.showAll = true
+    // Vue Router restores the scroll position after rendering the full list.
+    this.readingFrame = requestAnimationFrame(() => this.focusReading(index))
+  },
+  beforeUnmount() {
+    this.removeReadingListener()
+    this.removeGuard()
+    cancelAnimationFrame(this.readingFrame)
+  },
   methods: {
     getLink(history) {
       const link = history.locate.link
       if (!link || link === 'not_found') return null
       return /^https?:\/\//.test(link) ? link : 'https://' + link
+    },
+    focusReading(index) {
+      const active = document.activeElement
+      if (active !== this.$el && active.id !== 'main-content') return
+      const top = document.querySelector('header').getBoundingClientRect().bottom
+      const notice = document
+        .querySelector('.cookie-consent-banner')
+        ?.getBoundingClientRect()
+      const middle = (top + (notice?.top ?? window.innerHeight)) / 2
+      // At the Projects boundary only an explicitly focused row can win.
+      const atEnd = this.$el.getBoundingClientRect().bottom < window.innerHeight / 2
+      const gap = 7 // focus outline and offset
+      let target
+      let distance = Infinity
+      // Prefer the last focused entry while visible. Touch may leave no link focused.
+      const rows = this.$el.querySelectorAll('.timeline-row')
+      for (const [i, row] of rows.entries()) {
+        if (atEnd && i !== index) continue
+        const heading = row.querySelector('h3')
+        const candidate = heading.querySelector('a') || heading
+        const rect = candidate.getBoundingClientRect()
+        if (
+          rect.top - gap < top ||
+          rect.bottom + gap > window.innerHeight ||
+          rect.left - gap < 0 ||
+          rect.right + gap > window.innerWidth ||
+          (notice &&
+            rect.left - gap < notice.right &&
+            rect.right + gap > notice.left &&
+            rect.top - gap < notice.bottom &&
+            rect.bottom + gap > notice.top)
+        )
+          continue
+        const delta = Math.abs(rect.top + rect.height / 2 - middle)
+        if (i !== index && delta >= distance) continue
+        distance = delta
+        target = candidate
+        if (i === index) break
+      }
+      if (!target) return
+      if (!target.href) target.tabIndex = -1
+      target.focus({ preventScroll: true })
     }
   }
 }

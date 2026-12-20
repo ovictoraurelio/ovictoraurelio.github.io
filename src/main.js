@@ -191,6 +191,7 @@ export const createApp = ViteSSG(
   },
   ({ app, head, router, isClient }) => {
     preserveNavigationFocusOnMount(app, isClient)
+    app.config.globalProperties.$expandedTimelines = new Map()
     app.use(trackingPlugin)
 
     const i18n = createI18n({
