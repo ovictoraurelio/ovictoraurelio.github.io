@@ -19,6 +19,7 @@
             id="project-search"
             ref="projectSearch"
             v-model="searchQuery"
+            data-search-action="field"
             type="search"
             :maxlength="searchLimit"
             aria-describedby="project-search-hint"
@@ -27,6 +28,7 @@
             v-if="searchQuery && visibleProjects.length"
             class="button button-outline"
             type="button"
+            data-search-action="clear"
             @click="clearSearch">
             {{ $t('ui.projects.clearSearch') }}
           </button>
@@ -35,6 +37,7 @@
             class="button button-outline"
             type="button"
             :disabled="copyFeedback.status === 'pending'"
+            data-search-action="copy"
             @click="copySearchLink">
             {{ $t('ui.projects.copySearchLink') }}
           </button>
@@ -82,6 +85,7 @@
         <button
           class="button button-outline"
           type="button"
+          data-search-action="clear"
           @click="clearSearch">
           {{ $t('ui.projects.clearSearch') }}
         </button>
@@ -91,7 +95,8 @@
           v-for="(project, index) in visibleProjects"
           :id="project.projectId"
           :key="project.projectId"
-          class="project-card">
+          class="project-card"
+          @focusin="revealControl">
           <div
             class="project-cover"
             :class="'project-cover-' + (index % 3)"
@@ -192,6 +197,7 @@
 </template>
 
 <script>
+import { searchControl, visibleControl } from '../utils/project-history'
 import AppIcon from './AppIcon.vue'
 import {
   PROJECT_SEARCH_PARAM,
@@ -234,8 +240,21 @@ const normalizeSearch = (text) =>
     .replace(/\s+/g, ' ')
     .trim()
 
+function projectViewport() {
+  const header = document.querySelector('.site-header')?.getBoundingClientRect()
+  const notice = document.querySelector('.cookie-consent-banner')?.getBoundingClientRect()
+  return {
+    top: header?.bottom || 0,
+    bottom: (rect) =>
+      notice && rect.left < notice.right && rect.right > notice.left
+        ? notice.top
+        : window.innerHeight
+  }
+}
+
 export default {
   components: { AppIcon },
+  inject: ['projectHistory'],
   data: () => ({
     expandedItems: new Set(),
     showAll: false,
@@ -301,7 +320,8 @@ export default {
   },
   mounted() {
     this.searchQuery = readProjectSearch(window.location.search)
-    this.openPermalink(this.$route, true)
+    this.projectHistory.capture = this.captureReading
+    if (!this.restoreReading()) this.openPermalink(this.$route, true)
     this.syncSearchUrl()
     window.addEventListener('popstate', this.restoreSearchHistory)
     this.removeSearchHook = this.$router.beforeEach(() => {
@@ -329,12 +349,13 @@ export default {
       if (!failure || to.fullPath === from.fullPath) {
         if (restore)
           this.searchQuery = readProjectSearch(window.location.search)
-        this.openPermalink(to, restore)
+        if (failure || !this.restoreReading()) this.openPermalink(to, restore)
         this.syncSearchUrl()
       }
     })
   },
   beforeUnmount() {
+    this.projectHistory.capture = null
     this.permalinkVersion += 1
     this.copyVersion += 1
     this.removePermalinkHook?.()
@@ -343,6 +364,58 @@ export default {
     cancelAnimationFrame(this.permalinkFrame)
   },
   methods: {
+    revealControl({ target, currentTarget, relatedTarget }) {
+      // Native Tab scrolling can leave a control behind a fixed overlay.
+      if (target.tagName !== 'BUTTON' || !currentTarget.contains(relatedTarget))
+        return
+      try {
+        if (!target.matches(':focus-visible')) return
+      } catch (error) {
+        // Older engines reject this selector. Still reveal obscured controls.
+        if (error.name !== 'SyntaxError') throw error
+      }
+      const { top, bottom } = projectViewport()
+      const rect = target.getBoundingClientRect()
+      const gap = 8 // include the focus outline
+      if (rect.top < top + gap) window.scrollBy(0, rect.top - top - gap)
+      else if (rect.bottom > bottom(rect) - gap)
+        window.scrollBy(0, rect.bottom - bottom(rect) + gap)
+    },
+    captureReading(to) {
+      const expanded = [...this.expandedItems]
+      const { searchAction, touch } = this.projectHistory
+      if (
+        to.path === '/contact' &&
+        searchAction &&
+        visibleControl(searchControl(searchAction))
+      ) {
+        return { showAll: this.showAll, expanded, searchAction, touch }
+      }
+      const { top, bottom } = projectViewport()
+      // Prefer the latest open description still in the unobstructed viewport.
+      for (const id of [...expanded].reverse()) {
+        const card = document.getElementById(id)
+        const rect = card
+          ?.querySelector('.project-description')
+          .getBoundingClientRect()
+        if (!rect || rect.bottom <= top || rect.top >= bottom(rect)) continue
+        const toggle = card
+          .querySelector('.project-details-toggle')
+          .getBoundingClientRect()
+        const focusDetails = toggle.top < top || toggle.bottom > bottom(toggle)
+        return { showAll: this.showAll, expanded, focusId: id, focusDetails }
+      }
+      return { showAll: this.showAll, expanded }
+    },
+    restoreReading() {
+      const reading = this.projectHistory.current
+      if (!reading) return false
+      this.permalinkVersion += 1
+      cancelAnimationFrame(this.permalinkFrame)
+      this.showAll = reading.showAll
+      this.expandedItems = new Set(reading.expanded)
+      return true
+    },
     restoreSearchHistory() {
       this.restoringSearch = true
     },
@@ -426,6 +499,10 @@ export default {
 <style scoped>
 .project-card {
   scroll-margin-top: 110px;
+}
+.project-description:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 5px;
 }
 .project-share {
   margin-top: 12px;
