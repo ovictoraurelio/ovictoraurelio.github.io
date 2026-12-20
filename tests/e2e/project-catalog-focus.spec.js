@@ -177,7 +177,8 @@ for (const locale of ['pt-BR', 'en-US']) {
             }
           })
           expect.soft(readable, 'rótulo visível').toBe(true)
-          expect.soft(width).toBeGreaterThanOrEqual(await field.inputValue() ? (pt ? 362 : 212) : 498)
+          // Both original buttons now share the row in both languages.
+          expect.soft(width).toBeGreaterThanOrEqual(await field.inputValue() ? (pt ? 214 : 240) : 518)
         }
         if (!shared) {
           for (let i = 0; i < 40 && !await page.locator('.timeline button:focus').count(); i++)
@@ -209,7 +210,7 @@ for (const locale of ['pt-BR', 'en-US']) {
           navigator.clipboard.writeText === window.recordSearchCopy)).toBe(true)
         expect(await writes()).toEqual([])
         const url = 'https://victoraurelio.com/?projectSearch=CEP' + (shared ? '#projects' : '')
-        // In Portuguese the copy button already wraps below the visible row.
+        // Exercise Clear without a prior copy in Portuguese.
         if (!pt) {
           await tapCenter(buttons.last())
           expect(await writes()).toEqual([url])
@@ -292,5 +293,72 @@ for (const locale of ['pt-BR', 'en-US']) {
       await checkFocus(ifal)
       await expect(page.locator('.cookie-consent-banner')).toBeVisible()
     })
+  })
+}
+
+for (const locale of ['pt-BR', 'en-US']) {
+  test.describe(`cópia direta em paisagem, ${locale}`, () => {
+    test.use({ locale, viewport: { width: 568, height: 320 }, hasTouch: true, serviceWorkers: 'block' })
+
+    for (const deny of [false, true]) {
+      test(deny ? 'revela o link manual após a recusa' : 'copia sem rolar nem apagar o termo', async ({ page, context, baseURL }) => {
+        await context.routeWebSocket('**/*', socket => socket.close())
+        await context.route('**/*', route => {
+          const req = route.request()
+          return new URL(req.url()).origin === new URL(baseURL).origin && req.method() === 'GET'
+            ? route.continue() : route.abort()
+        })
+        await context.addInitScript(reject => {
+          window.calls = []
+          Object.defineProperty(navigator, 'clipboard', {
+            value: {
+              async writeText(url) {
+                window.calls.push(url)
+                if (reject) throw new DOMException('Denied', 'NotAllowedError')
+              }
+            }
+          })
+        }, deny)
+        await page.goto('/?keep=a&keep=b#projects')
+        const notice = page.locator('.cookie-consent-banner')
+        await expect(notice).toBeVisible()
+        await page.keyboard.press('Tab')
+        const field = page.getByRole('searchbox')
+        await checkFocus(field)
+        await page.keyboard.type('MATLAB')
+        await expect(page.locator('.project-card h3')).toHaveText('Energia Consumida')
+        await checkFocus(field)
+        const copy = page.locator('.project-search-controls button').last()
+        const before = await page.evaluate(() => scrollY)
+        const target = await copy.evaluate(el => {
+          const r = el.getBoundingClientRect()
+          const x = r.x + r.width / 2
+          const y = r.y + r.height / 2
+          return { x, y, width: r.width, height: r.height,
+            free: el.contains(document.elementFromPoint(x, y)) &&
+              r.top >= document.querySelector('header').getBoundingClientRect().bottom &&
+              r.bottom <= document.querySelector('.cookie-consent-banner').getBoundingClientRect().top }
+        })
+        expect(target.free).toBe(true)
+        expect(target.width).toBeGreaterThanOrEqual(locale === 'pt-BR' ? 163 : 142)
+        expect(target.height).toBeGreaterThanOrEqual(52)
+        expect(await page.evaluate(() => window.calls)).toEqual([])
+        await page.touchscreen.tap(target.x, target.y)
+        const url = 'https://victoraurelio.com/?keep=a&keep=b&projectSearch=MATLAB#projects'
+        await expect(page.locator('.search-copy-status')).toBeVisible()
+        expect(await page.evaluate(() => scrollY)).toBe(before)
+        await expect(field).toHaveValue('MATLAB')
+        await expect(notice).toBeVisible()
+        const manual = page.locator('#project-search-link')
+        if (deny) {
+          await page.keyboard.press('Tab')
+          await checkFocus(manual)
+          expect(await manual.evaluate(el => el.value.slice(el.selectionStart, el.selectionEnd))).toBe(url)
+          await page.keyboard.press('Shift+Tab')
+          await checkFocus(copy)
+        } else await expect(manual).toHaveCount(0)
+        expect(await page.evaluate(() => window.calls)).toEqual([url])
+      })
+    }
   })
 }
