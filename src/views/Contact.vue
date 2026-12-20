@@ -24,6 +24,7 @@
       </aside>
       <form
         class="contact-form"
+        @focusin="revealControl"
         @submit.prevent="submitForm"
         @invalid.capture="recordNativeInvalid"
         @input="updateValidation"
@@ -136,7 +137,12 @@
             </p>
           </div>
           <div class="form-submit">
-            <button class="button" type="submit" :disabled="isSubmitting">
+            <button
+              ref="submitButton"
+              class="button"
+              type="submit"
+              :disabled="isSubmitting"
+              @keydown.enter.space="$event.repeat && $event.preventDefault()">
               {{
                 $t(
                   isSubmitting ? 'contact.form.sending' : 'contact.form.submit'
@@ -151,10 +157,11 @@
         </fieldset>
         <div
           v-if="formStatus"
+          ref="status"
           class="form-status"
           :class="formStatus.type"
           :role="formStatus.type === 'error' ? 'alert' : 'status'">
-          {{ formStatus.message }}
+          {{ $t(formStatus.messageKey) }}
         </div>
       </form>
     </div>
@@ -164,6 +171,15 @@
 <script>
 import { getDeviceInfo } from '../services/tracking'
 import AppIcon from '../components/AppIcon.vue'
+
+function hasVisibleFocus(element) {
+  try {
+    return element.matches(':focus-visible')
+  } catch (error) {
+    if (error.name === 'SyntaxError') return false
+    throw error
+  }
+}
 
 const REQUEST_TIMEOUT_MS = 8000
 const FIELD_LIMITS = {
@@ -272,6 +288,7 @@ export default {
         message: ''
       },
       isSubmitting: false,
+      privacyFocusY: null,
       formStatus: null,
       validationErrorKey: null,
       nativeInvalidFields: {}
@@ -287,6 +304,32 @@ export default {
     }
   },
   methods: {
+    revealControl({ target }) {
+      // Measure after the browser has scrolled the newly focused control.
+      requestAnimationFrame(() => {
+        if (!hasVisibleFocus(target)) return
+        this.scrollAboveNotice(target)
+        // Preserve the link only until the visitor scrolls away from it.
+        if (this.isSubmitting && target.matches('.form-submit a')) {
+          this.privacyFocusY = window.scrollY
+        }
+      })
+    },
+    scrollAboveNotice(target) {
+      const notice = document.querySelector('.cookie-consent-banner')
+      if (!notice) return
+      const banner = notice.getBoundingClientRect()
+      const control = target.getBoundingClientRect()
+      if (control.right <= banner.left || control.left >= banner.right) return
+
+      const header = document.querySelector('.site-header')
+      const top = header?.getBoundingClientRect().bottom || 0
+      const label = target.labels?.[0] || target
+      const above = label.getBoundingClientRect().top - top - 8
+      const below = control.bottom + 8 - banner.top
+      if (above < 0) window.scrollBy(0, above)
+      else if (below > 0) window.scrollBy(0, Math.min(above, below))
+    },
     recordNativeInvalid(event) {
       this.nativeInvalidFields[event.target.name] = true
     },
@@ -301,8 +344,33 @@ export default {
       this.validationErrorKey = null
       this.nativeInvalidFields = {}
     },
+    revealStatus(previousY) {
+      const status = this.$refs.status
+      if (!status) return
+      // On narrow screens the browser can anchor to the aside below the form.
+      const panel = status.getBoundingClientRect()
+      const shift = window.scrollY - previousY
+      if (document.activeElement !== document.body) {
+        if (shift) window.scrollBy(0, -shift)
+        return
+      }
+
+      const range = document.createRange()
+      range.selectNodeContents(status)
+      const text = range.getBoundingClientRect()
+      const banner = document
+        .querySelector('.cookie-consent-banner')
+        ?.getBoundingClientRect()
+      const bottom =
+        banner && text.left < banner.right && text.right > banner.left
+          ? banner.top
+          : window.innerHeight
+      const delta = text.bottom + shift > bottom ? panel.bottom - bottom : -shift
+      if (delta) window.scrollBy(0, delta)
+    },
     async submitForm() {
       if (this.isSubmitting) return
+      const hadStatus = this.formStatus !== null
       this.formStatus = null
       this.validationErrorKey = getValidationError(this.formData)
       if (this.validationErrorKey) {
@@ -311,13 +379,18 @@ export default {
         )
         return
       }
-      this.isSubmitting = true
-      for (const field of Object.keys(FIELD_LIMITS)) {
-        this.formData[field] = sanitizeText(
-          this.formData[field],
-          FIELD_LIMITS[field]
-        )
+      // Disabling the fieldset blurs the keyboard user's submit button.
+      const button = this.$refs.submitButton
+      const retryFromButton = hasVisibleFocus(button)
+      let submitY = window.scrollY
+      if (hadStatus) {
+        // Removing a previous alert can move the viewport through scroll anchoring.
+        this.$nextTick(() => {
+          submitY = window.scrollY
+        })
       }
+      this.privacyFocusY = null
+      this.isSubmitting = true
 
       const deviceInfo = getDeviceInfo()
       const payload = buildRequestBody(this.formData, deviceInfo)
@@ -330,7 +403,7 @@ export default {
           this.resetValidation()
           this.formStatus = {
             type: 'success',
-            message: this.$t('contact.form.successMessage')
+            messageKey: 'contact.form.successMessage'
           }
           this.formData = {
             name: '',
@@ -341,17 +414,39 @@ export default {
         } else {
           this.formStatus = {
             type: 'error',
-            message: this.$t('contact.form.errorMessage')
+            messageKey: 'contact.form.errorMessage'
           }
         }
       } catch (error) {
         console.error('Error submitting form:', error)
         this.formStatus = {
           type: 'error',
-          message: this.$t('contact.form.errorMessage')
+          messageKey: 'contact.form.errorMessage'
         }
       } finally {
         this.isSubmitting = false
+        // Leave the page alone if the visitor moved on while awaiting the reply.
+        const y = window.scrollY
+        const active = document.activeElement
+        if (
+          (active === document.body && y === submitY) ||
+          (y === this.privacyFocusY &&
+            this.$el.contains(active) &&
+            active.matches('.form-submit a'))
+        ) {
+          this.$nextTick(() => {
+            this.revealStatus(y)
+            if (
+              retryFromButton &&
+              this.formStatus.type === 'error' &&
+              document.activeElement === document.body &&
+              document.hasFocus() &&
+              button.isConnected
+            ) {
+              button.focus({ preventScroll: true })
+            }
+          })
+        }
       }
     }
   }
