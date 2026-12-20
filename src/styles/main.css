@@ -673,6 +673,7 @@ summary::-webkit-details-marker {
   letter-spacing: -0.02em;
 }
 .timeline-row h3 a {
+  scroll-margin-top: 96px;
   display: inline-flex;
   align-items: center;
   gap: 12px;
@@ -771,6 +772,69 @@ summary::-webkit-details-marker {
   align-items: center;
   justify-content: space-between;
   margin-top: 22px;
+}
+/* Leave room for the sticky header, labels and keyboard focus outline. */
+#project-search {
+  scroll-margin-block-start: 165px;
+}
+.project-search-controls button,
+.projects-more button,
+.tools-details > summary {
+  scroll-margin-block: 100px 12px;
+}
+.project-actions > * {
+  /* Show the title with the action where the viewport has room. */
+  scroll-margin-block: min(260px, 50vh) 24px;
+}
+.app-container:has(> .cookie-consent-banner)
+  :is(
+    .project-search-controls > *,
+    .project-actions > *,
+    .projects-more button,
+    .tools-details > summary
+  ) {
+  scroll-margin-block-end: 220px;
+}
+/* In short windows the label and the focused control cannot always fit together. */
+@media (max-width: 800px) and (max-height: 440px) {
+  .app-container:has(> .cookie-consent-banner)
+    :is(#project-search, #project-search-link, .project-search-controls button, .project-actions > *) {
+    scroll-margin-block: max(82px, 100vh - 260px) min(220px, 59vh);
+  }
+}
+/* Above the mobile breakpoint, the header and notice leave only one row. */
+@media (min-width: 601px) and (max-width: 800px) and (max-height: 340px) {
+  .app-container:has(> .cookie-consent-banner)
+    :is(#project-search-link, .project-search-controls button:last-child) {
+    scroll-margin-block: 76px 61vh;
+    outline-offset: -2px;
+  }
+}
+/* Keep the label inside the visible search row without displacing its actions. */
+@media (min-width: 560px) and (max-width: 600px) and (max-height: 360px) {
+  .project-search {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .project-search > label,
+  .project-search-controls {
+    grid-area: 2 / 1;
+  }
+  .project-search > label {
+    place-self: start;
+    z-index: 1;
+    margin: 14px 0 0 5px;
+    line-height: 20px;
+  }
+  /* Share the row with both full-size buttons, leaving room for the focus ring. */
+  .projects-section .project-search .project-search-controls {
+    margin-inline: -10px;
+    column-gap: 8px;
+  }
+  #project-search {
+    flex-basis: 232px;
+    padding-block: 20px 0;
+  }
 }
 .project-actions .text-link {
   font-size: 11px;
