@@ -161,7 +161,7 @@
           class="form-status"
           :class="formStatus.type"
           :role="formStatus.type === 'error' ? 'alert' : 'status'">
-          {{ formStatus.message }}
+          {{ $t(formStatus.messageKey) }}
         </div>
       </form>
     </div>
@@ -403,7 +403,7 @@ export default {
           this.resetValidation()
           this.formStatus = {
             type: 'success',
-            message: this.$t('contact.form.successMessage')
+            messageKey: 'contact.form.successMessage'
           }
           this.formData = {
             name: '',
@@ -414,14 +414,14 @@ export default {
         } else {
           this.formStatus = {
             type: 'error',
-            message: this.$t('contact.form.errorMessage')
+            messageKey: 'contact.form.errorMessage'
           }
         }
       } catch (error) {
         console.error('Error submitting form:', error)
         this.formStatus = {
           type: 'error',
-          message: this.$t('contact.form.errorMessage')
+          messageKey: 'contact.form.errorMessage'
         }
       } finally {
         this.isSubmitting = false

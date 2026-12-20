@@ -314,3 +314,44 @@ test.describe('reenvio por toque com o aviso aberto', () => {
     })
   }
 })
+
+for (const code of [200, 400, 'network']) {
+  test(`atualiza o idioma do resultado sem reenviar após ${code}`, async ({ page, context, baseURL }) => {
+    const requests = []
+    await context.routeWebSocket('**/*', socket => socket.close())
+    await context.route('**/*', route => {
+      const request = route.request()
+      if (request.method() === 'GET' && new URL(request.url()).origin === new URL(baseURL).origin) return route.continue()
+      if (request.method() !== 'POST' || request.url() !== endpoint) return route.abort()
+      requests.push(request)
+      if (code === 'network') return route.abort('failed')
+      return route.fulfill({ status: code, json: { message: 'Untrusted fixture' } })
+    })
+    await page.goto('/contact')
+    const draft = ['Teste', '5550100', 'test@example.invalid', 'Olá!\n  Revisão  técnica']
+    const fields = page.locator('form input, form textarea')
+    for (const [i, value] of draft.entries()) await fields.nth(i).fill(value)
+    await page.keyboard.press('Tab')
+    await expect(page.locator('form button')).toBeFocused()
+    await page.keyboard.press('Enter')
+
+    const success = code === 200
+    const result = page.locator('form').getByRole(success ? 'status' : 'alert')
+    const pt = success
+      ? 'Sua mensagem foi enviada com sucesso! Entrarei em contato em breve.'
+      : 'Ocorreu um erro ao enviar sua mensagem. Por favor, tente novamente mais tarde.'
+    const en = success
+      ? 'Your message has been sent successfully! I will get back to you soon.'
+      : 'There was an error sending your message. Please try again later.'
+    await expect(result).toHaveText(pt)
+    for (const [name, lang, text] of [['English', 'en', en], ['Português', 'pt-BR', pt]]) {
+      const choice = page.getByRole('button', { name, exact: true })
+      await choice.press('Enter')
+      await expect(page.locator('html')).toHaveAttribute('lang', lang)
+      await expect(result).toHaveText(text)
+      await expect(choice).toBeFocused()
+      expect(await fields.evaluateAll(els => els.map(el => el.value))).toEqual(success ? ['', '', '', ''] : draft)
+      expect(requests).toHaveLength(1)
+    }
+  })
+}
