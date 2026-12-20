@@ -362,3 +362,55 @@ for (const locale of ['pt-BR', 'en-US']) {
     }
   })
 }
+
+for (const locale of ['pt-BR', 'en-US']) {
+  for (const open of [true, false]) {
+    test(`retoma a edição após rolar em ${locale}, aviso ${open ? 'aberto' : 'fechado'}`, async ({ browser, baseURL }) => {
+      const context = await browser.newContext({
+        locale, viewport: { width: 568, height: 320 }, serviceWorkers: 'block'
+      })
+      try {
+        await context.routeWebSocket('**/*', socket => socket.close())
+        await context.route('**/*', route => {
+          const req = route.request()
+          return new URL(req.url()).origin === new URL(baseURL).origin && req.method() === 'GET'
+            ? route.continue() : route.abort()
+        })
+        if (!open) await context.addInitScript(() => sessionStorage.setItem('cookieNoticeDismissed', 'true'))
+        const page = await context.newPage()
+        await page.goto(baseURL + '/?projectSearch=CEP#projects')
+        await page.waitForSelector('header.is-enhanced')
+        const field = page.getByRole('searchbox')
+        await page.keyboard.press('Tab')
+        await checkFocus(field)
+        await page.keyboard.press('ArrowRight')
+        const historyLength = await page.evaluate(() => history.length)
+        await page.mouse.move(5, 100)
+        const covered = () => field.evaluate(el => {
+          const rect = el.getBoundingClientRect()
+          return document.elementFromPoint(rect.left + 30, rect.bottom - 16) !== el
+        })
+        // Scrolling alone must leave the reader in control, even with focus.
+        await page.mouse.wheel(0, 160)
+        await expect.poll(covered).toBe(true)
+        await expect(field).toBeFocused()
+        await page.keyboard.type('X')
+        await expect(field).toHaveValue('CEPX')
+        await checkFocus(field)
+        if (open) {
+          await page.mouse.wheel(0, -100)
+          await expect.poll(covered).toBe(true)
+          await page.keyboard.press('Backspace')
+          await checkFocus(field)
+          await expect(field).toHaveValue('CEP')
+        }
+        const value = open ? 'CEP' : 'CEPX'
+        expect(await field.evaluate(el => [el.selectionStart, el.selectionEnd])).toEqual([value.length, value.length])
+        expect(new URL(page.url()).searchParams.get('projectSearch')).toBe(value)
+        expect(await page.evaluate(() => history.length)).toBe(historyLength)
+      } finally {
+        await context.close()
+      }
+    })
+  }
+}
