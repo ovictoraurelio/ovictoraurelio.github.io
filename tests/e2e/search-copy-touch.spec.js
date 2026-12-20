@@ -150,7 +150,7 @@ for (const edge of ['top', 'bottom']) {
 }
 
 for (const locale of ['pt', 'en']) {
-  for (const initialTop of [null, 170, 205]) {
+  for (const initialTop of [null, 170, 205, 221]) {
     const notice = initialTop === null
     test(`resposta por toque em 620px (${locale}, ${notice ? 'aviso' : 'topo ' + initialTop})`, async ({ page, context, baseURL }) => {
       await page.setViewportSize({ width: 620, height: 320 })
@@ -215,6 +215,20 @@ for (const locale of ['pt', 'en']) {
         const text = count.getBoundingClientRect()
         return rect.height >= 48 && (rect.top >= text.bottom || rect.left >= text.right)
       })).toBe(true)
+      if (initialTop === 221) {
+        expect(await manual.evaluate(el => {
+          const rect = el.getBoundingClientRect()
+          const label = document.querySelector('.project-search > label').getBoundingClientRect()
+          const message = document.querySelector('.search-copy-status').getBoundingClientRect()
+          const heading = document.querySelector('#projects .section-heading')
+          const title = document.createRange()
+          title.selectNodeContents(heading.querySelector('h2'))
+          return rect.bottom <= label.top && message.bottom <= label.top &&
+            message.right <= rect.left && message.top >= heading.getBoundingClientRect().bottom &&
+            [...title.getClientRects(), heading.querySelector(':scope > p').getBoundingClientRect()]
+              .every(line => line.bottom <= rect.top || line.right <= rect.left)
+        })).toBe(true)
+      }
       await page.touchscreen.tap(...address)
       expect(await source()).toEqual(before)
       expect(await manual.evaluate(el => el.value.slice(el.selectionStart, el.selectionEnd))).toBe(link)

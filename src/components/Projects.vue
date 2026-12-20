@@ -474,6 +474,28 @@ export default {
       if (feedback === this.copyFeedback && this.$refs.copySearch)
         this.showTouchResult(this.$refs.copySearch)
     },
+    fitAboveSearch(feedback, message, field, top) {
+      const heading = this.$el.querySelector('.section-heading')
+      const label = this.$el.querySelector('.project-search > label')
+      const end = label.getBoundingClientRect().top - 8
+      if (end - message.height < Math.max(top, heading.getBoundingClientRect().bottom) + 8)
+        return
+
+      // The address can extend beside the last title line, never over it.
+      if (field) {
+        const start = end - field.height
+        if (start < top + 8 || field.left < message.right + 8) return
+        for (const text of heading.querySelectorAll('h2, p')) {
+          const range = document.createRange()
+          range.selectNodeContents(text)
+          for (const line of range.getClientRects()) {
+            if (line.bottom + 8 > start && line.right + 8 > field.left) return
+          }
+        }
+        feedback.position['--link-shift'] = end - field.bottom + 'px'
+      }
+      feedback.position['--message-shift'] = end - message.bottom + 'px'
+    },
     async showTouchResult(button) {
       if (!window.matchMedia('(min-width: 560px) and (max-height: 360px)').matches) return
       const area = this.$refs.searchFeedback
@@ -491,18 +513,21 @@ export default {
         this.copyFeedback.compact = true
         this.copyFeedback.layout = { 'touch-flow': true }
         this.copyFeedback.position = { '--result-inset': inset + 'px' }
-        if (banner || this.copyFeedback.status !== 'manual') return
+        if (banner) return
 
-        // Only lift the address if it fits beside the result count.
         const feedback = this.copyFeedback
         await this.$nextTick()
         if (feedback !== this.copyFeedback || !feedback.layout) return
-        const field = area.querySelector('input').getBoundingClientRect()
-        if (field.bottom <= bottom) return
-        const count = area.previousElementSibling.getBoundingClientRect()
-        const target = button.parentElement.getBoundingClientRect().bottom + 8
-        if (field.left >= count.right + 8 && target + field.height <= bottom)
-          feedback.position['--link-shift'] = target - field.top + 'px'
+        const message = area.querySelector('.search-copy-status').getBoundingClientRect()
+        const field = area.querySelector('input')?.getBoundingClientRect()
+        if (field && field.bottom > bottom) {
+          const count = area.previousElementSibling.getBoundingClientRect()
+          const target = button.parentElement.getBoundingClientRect().bottom + 8
+          if (field.left >= count.right + 8 && target + field.height <= bottom)
+            feedback.position['--link-shift'] = target - field.top + 'px'
+        }
+        if (message.bottom > bottom)
+          this.fitAboveSearch(feedback, message, field, top)
         return
       }
 
@@ -685,6 +710,7 @@ export default {
   margin-left: var(--result-inset);
 }
 .touch-flow .search-copy-status {
+  translate: 0 var(--message-shift, 0);
   margin: 0;
   line-height: 16px;
 }
