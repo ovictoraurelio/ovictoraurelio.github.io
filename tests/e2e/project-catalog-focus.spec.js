@@ -231,3 +231,66 @@ for (const locale of ['pt-BR', 'en-US']) {
     })
   }
 }
+
+for (const locale of ['pt-BR', 'en-US']) {
+  test.describe(`busca na borda da trajetória em ${locale}`, () => {
+    test.use({ locale, viewport: { width: 1280, height: 900 }, serviceWorkers: 'block' })
+
+    test.beforeEach(async ({ page, context, baseURL }) => {
+      await context.routeWebSocket('**/*', socket => socket.close())
+      await context.route('**/*', route => {
+        const req = route.request()
+        return new URL(req.url()).origin === new URL(baseURL).origin && req.method() === 'GET'
+          ? route.continue() : route.abort()
+      })
+      await page.goto('/#history')
+      await expect(page.locator('.cookie-consent-banner')).toBeVisible()
+      await page.locator('.timeline button').click()
+      await expect(page.locator('.timeline-row')).toHaveCount(13)
+      // Set up a partially covered field. Only user input can scroll from here.
+      await page.getByRole('searchbox').evaluate(el => {
+        const notice = document.querySelector('.cookie-consent-banner').getBoundingClientRect()
+        window.scrollBy(0, el.getBoundingClientRect().top - notice.top - 24)
+      })
+    })
+
+    test('expõe a digitação ao clicar no trecho livre do campo', async ({ page }) => {
+      const field = page.getByRole('searchbox')
+      const point = await field.evaluate(el => {
+        const r = el.getBoundingClientRect()
+        const x = r.x + r.width / 2
+        const y = r.y + r.height / 2
+        return { x, y, free: document.elementFromPoint(x, y) === el,
+          covered: !!document.elementFromPoint(r.left + 16, y)?.closest('.cookie-consent-banner') }
+      })
+      expect(point.covered && point.free).toBe(true)
+      await page.mouse.click(point.x, point.y)
+      await checkFocus(field)
+      await page.keyboard.type('MAT')
+      await expect(field).toHaveValue('MAT')
+      await page.keyboard.type('LAB')
+      await expect(field).toHaveValue('MATLAB')
+      await expect(page.locator('.project-card h3')).toHaveText('Energia Consumida')
+      await checkFocus(field)
+      await expect(page.locator('.cookie-consent-banner')).toBeVisible()
+    })
+
+    test('expõe IFAL ao voltar dois passos pelo teclado', async ({ page }) => {
+      const ifal = page.locator('.timeline-row').last().locator('a')
+      const toggle = page.locator('.timeline button')
+      await expect(ifal).toHaveText('IFAL')
+      await expect(toggle).toBeFocused()
+      await page.keyboard.press('Shift+Tab')
+      await checkFocus(ifal)
+      await page.keyboard.press('Tab')
+      await checkFocus(toggle)
+      await page.keyboard.press('Tab')
+      await checkFocus(page.getByRole('searchbox'))
+      await page.keyboard.press('Shift+Tab')
+      await checkFocus(toggle)
+      await page.keyboard.press('Shift+Tab')
+      await checkFocus(ifal)
+      await expect(page.locator('.cookie-consent-banner')).toBeVisible()
+    })
+  })
+}

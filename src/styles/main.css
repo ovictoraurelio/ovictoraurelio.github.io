@@ -673,6 +673,7 @@ summary::-webkit-details-marker {
   letter-spacing: -0.02em;
 }
 .timeline-row h3 a {
+  scroll-margin-top: 96px;
   display: inline-flex;
   align-items: center;
   gap: 12px;
