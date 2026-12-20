@@ -42,6 +42,8 @@
             v-bind="copyButtonState('search')"
             @focus="focusedCopy = 'search'"
             @blur="focusedCopy = null"
+            @pointerdown="rememberCopyPress"
+            @keydown="guardCopyKey"
             @click="copySearchLink">
             {{ $t('ui.projects.copySearchLink') }}
           </button>
@@ -150,10 +152,13 @@
                 class="text-link project-copy"
                 type="button"
                 :aria-label="$t('ui.projects.copyLink') + ': ' + project.title"
+                :aria-busy="copyFeedback.projectId === project.projectId && copyFeedback.status === 'pending'"
                 v-bind="copyButtonState(project.projectId)"
                 @focus="focusedCopy = project.projectId"
                 @blur="focusedCopy = null"
-                @click="copyProjectLink(project)">
+                @pointerdown="rememberCopyPress"
+                @keydown="guardCopyKey"
+                @click="copyProjectLink(project, $event)">
                 {{ $t('ui.projects.copyLink') }}
               </button>
               <template v-if="copyFeedback.projectId === project.projectId">
@@ -416,26 +421,63 @@ export default {
         ? { 'aria-disabled': 'true' }
         : { disabled: true }
     },
-    async copyProjectLink(project) {
-      await this.copyLink(
+    guardCopyKey(event) {
+      // Space activates on release, possibly after the pending write has settled.
+      if (event.key === ' ' && (event.repeat || this.copyFeedback.status === 'pending'))
+        event.preventDefault()
+      if (event.key === 'Enter' && event.repeat) event.preventDefault()
+    },
+    rememberCopyPress() {
+      this.copyFeedback.pressedWhilePending = this.copyFeedback.status === 'pending'
+    },
+    ignoreCopyClick(pointerType) {
+      // Releasing a press that began during a write must not start another one.
+      if (pointerType && this.copyFeedback.pressedWhilePending) {
+        this.copyFeedback.pressedWhilePending = false
+        return true
+      }
+      return this.copyFeedback.status === 'pending'
+    },
+    copyProjectLink(project, { pointerType, currentTarget }) {
+      if (this.ignoreCopyClick(pointerType)) return
+      const attempt = this.copyLink(
         publicProjectUrl({ hash: '#' + project.projectId }),
         project.projectId
       )
+      if (pointerType !== 'touch') return attempt
+      return this.revealCopyResult(attempt, currentTarget, this.showProjectResult)
+    },
+    showProjectResult(button) {
+      if (document.activeElement !== button) return
+      const group = button.parentElement.getBoundingClientRect()
+      const header = document.querySelector('header').getBoundingClientRect()
+      const notice = document.querySelector('.cookie-consent-banner')?.getBoundingClientRect()
+      const bottom = notice && group.left < notice.right && group.right > notice.left
+        ? notice.top : window.innerHeight
+      if (group.bottom <= bottom) return
+      // Keep the action and its entire result together, or leave scrolling to the reader.
+      const delta = Math.ceil(group.bottom + 8 - bottom)
+      if (group.top - delta >= header.bottom + 8)
+        window.scrollBy({ top: delta, behavior: 'instant' })
     },
     async copySearchLink({ pointerType, currentTarget }) {
-      if (this.copyFeedback.status === 'pending') return
+      if (this.ignoreCopyClick(pointerType)) return
       this.syncSearchUrl()
       const url = new URL(window.location.href)
       const attempt = this.copyLink(publicProjectUrl(url), 'search')
       // Keyboard activation can reuse the layout that keeps the focused controls in place.
       if (pointerType !== 'touch' && (pointerType || !hasResultColumn())) return attempt
 
+      return this.revealCopyResult(attempt, currentTarget, this.showTouchResult)
+    },
+    async revealCopyResult(attempt, currentTarget, show) {
+      const href = location.href
       // A later gesture takes precedence over revealing the clipboard result.
       const reveal = new AbortController()
       this.copyFeedback.reveal = reveal
       const { signal } = reveal
       const events = [
-        'pointerdown', 'keydown', 'scroll', 'focusin', 'popstate', 'resize'
+        'pointerdown', 'pointercancel', 'keydown', 'scroll', 'focusin', 'popstate', 'resize'
       ]
       const initialScroll = window.scrollY
       const cancel = (event) => {
@@ -453,8 +495,9 @@ export default {
       try {
         await attempt
         await this.$nextTick()
-        if (signal.aborted || location.href !== url.href) return
-        this.showTouchResult(currentTarget)
+        if (signal.aborted || location.href !== href || window.scrollY !== initialScroll) return
+        // A second contact can already be dragging before the first scroll event.
+        if (!this.copyFeedback.pressedWhilePending) show(currentTarget)
       } finally {
         reveal.abort()
       }
@@ -587,8 +630,14 @@ export default {
       this.$refs.projectSearch.focus()
     },
     toggleDescription(id) {
-      if (this.expandedItems.has(id)) this.expandedItems.delete(id)
-      else this.expandedItems.add(id)
+      if (this.expandedItems.has(id)) {
+        this.expandedItems.delete(id)
+        if (this.copyFeedback.projectId === id && this.copyFeedback.status === 'pending') {
+          // Discard the result without unlocking another write before this one settles.
+          this.copyFeedback.reveal?.abort()
+          this.copyFeedback.projectId = null
+        }
+      } else this.expandedItems.add(id)
     }
   }
 }
@@ -688,9 +737,11 @@ export default {
   :is(.project-link-input, .project-copy, .project-search-controls button:last-child) {
   scroll-margin-block: clamp(82px, 100vh - 280px, 120px) 220px;
 }
+.project-copy[aria-busy='true'],
 .project-search-controls [aria-busy='true'] {
   position: relative;
 }
+.project-copy[aria-busy='true']::before,
 .project-search-controls [aria-busy='true']::before {
   content: '';
   position: absolute;
@@ -702,10 +753,15 @@ export default {
   border-radius: 50%;
   animation: copying 0.8s linear infinite;
 }
+.project-copy[aria-busy='true']::before {
+  left: calc(100% + 8px);
+  pointer-events: none;
+}
 @keyframes copying {
   to { transform: rotate(1turn); }
 }
 @media (prefers-reduced-motion: reduce) {
+  .project-copy[aria-busy='true']::before,
   .project-search-controls [aria-busy='true']::before {
     animation: none;
   }

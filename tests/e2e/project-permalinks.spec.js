@@ -97,10 +97,55 @@ const expectPageIdentity = async (page) => {
   await expect(page.locator('meta[name="twitter:url"]')).toHaveAttribute('content', publicOrigin + '/')
 }
 
+const simulateCopy = (page, locale) => page.addInitScript(lang => {
+  localStorage.setItem('preferredLocale', lang)
+  window.writes = []
+  Object.defineProperty(navigator, 'clipboard', {
+    value: { writeText: url => new Promise((resolve, reject) => {
+      window.writes.push(url)
+      window.finish = ok => ok ? resolve() : reject(new DOMException('Denied', 'NotAllowedError'))
+    }) }
+  })
+}, locale)
+
 for (const [name, path, selector, key] of [
   ['projeto', '/#project-energia-consumida', target + ' .project-copy', 'Enter'],
   ['busca', '/?projectSearch=MATLAB#projects', '.project-search-controls button:last-child', 'Space']
 ]) {
+  for (const held of ['Space', 'Enter']) {
+    test(`soltar ${held} depois da resposta não repete a cópia de ${name}`, async ({ page }) => {
+      await page.setViewportSize(name === 'projeto' ? { width: 320, height: 568 } : { width: 620, height: 320 })
+      await simulateCopy(page, 'pt')
+      await page.goto(path)
+      const copy = page.locator(selector)
+      await copy.focus()
+      await page.keyboard.down('Enter')
+      if (held === 'Space') await page.keyboard.up('Enter')
+      await expect(copy).toHaveAttribute('aria-busy', 'true')
+      await page.keyboard.down(held)
+      await page.evaluate(() => window.finish(false))
+      const status = page.locator('.project-copy-status')
+      await expect(status).toHaveText(labels.pt.error)
+      // Auto-repeat after settlement still belongs to the same physical press.
+      await page.keyboard.down(held)
+      await page.keyboard.up(held)
+      expect(await page.evaluate(() => window.writes)).toEqual([publicOrigin + path])
+      await expect(copy).toBeFocused()
+      await expect(copy).toHaveAttribute('aria-busy', 'false')
+      await expect(status).toHaveText(labels.pt.error)
+      await page.keyboard.press('Tab')
+      const manual = page.locator('.project-link-input')
+      await expect(manual).toBeFocused()
+      expect(await manual.evaluate(el => el.value.slice(el.selectionStart, el.selectionEnd))).toBe(publicOrigin + path)
+      await page.keyboard.press('Shift+Tab')
+      await page.keyboard.press('Space')
+      await expect(copy).toHaveAttribute('aria-busy', 'true')
+      await page.evaluate(() => window.finish(true))
+      await expect(status).toHaveText(labels.pt.success)
+      expect(await page.evaluate(() => window.writes)).toEqual([publicOrigin + path, publicOrigin + path])
+    })
+  }
+
   test(`cópia de ${name} mantém foco e bloqueia repetição até a recusa tardia`, async ({ page }) => {
     await prepare(page)
     await page.addInitScript(() => {
@@ -371,3 +416,123 @@ for (const locale of ['pt', 'en']) {
     await expect(page.getByRole('textbox', { name: labels[locale].manual })).toHaveValue(publicOrigin + '/' + target)
   })
 }
+
+test.describe('resultado por toque no cartão', () => {
+  test.use({ hasTouch: true, isMobile: true })
+
+  for (const drag of [true, false]) {
+    test(`resposta durante ${drag ? 'arrasto antes da rolagem' : 'contato ainda apoiado'} em Copiar`, async ({ page, context }) => {
+      await page.setViewportSize({ width: 320, height: 568 })
+      await simulateCopy(page, 'pt')
+      await page.goto('/' + target)
+      await expectTarget(page)
+      const copy = page.locator(target + ' .project-copy')
+      const [x, y] = await copy.evaluate(el => {
+        const bottom = document.querySelector('.cookie-consent-banner').getBoundingClientRect().top
+        scrollBy(0, Math.ceil(el.getBoundingClientRect().bottom - bottom + 2))
+        const r = el.getBoundingClientRect()
+        return [Math.round(r.left + r.width / 2), Math.round(r.top + r.height / 2)]
+      })
+      const touch = await context.newCDPSession(page)
+      const send = (type, top) => touch.send('Input.dispatchTouchEvent', {
+        type, touchPoints: top ? [{ x, y: top }] : []
+      })
+      await page.touchscreen.tap(x, y)
+      await expect(copy).toBeDisabled()
+      const before = await page.evaluate(() => scrollY)
+      if (drag) await copy.evaluate(el => {
+        window.moved = new Promise(resolve => el.addEventListener('pointermove', () => resolve(), { once: true }))
+      })
+      await send('touchStart', y)
+      if (drag) {
+        await send('touchMove', y + 12)
+        await page.evaluate(() => window.moved)
+      }
+      expect(await page.evaluate(() => scrollY)).toBe(before)
+      await page.evaluate(() => window.finish(false))
+      await expect(page.locator(target + ' .project-copy-status')).toHaveText(labels.pt.error)
+      expect(await page.evaluate(() => scrollY)).toBe(before)
+      if (drag) {
+        await send('touchMove', y + 40)
+        await expect.poll(() => page.evaluate(() => scrollY)).toBeLessThan(before)
+      }
+      await send('touchEnd')
+      await expect(copy).toBeEnabled()
+      expect(await page.evaluate(() => window.writes)).toEqual([publicOrigin + '/' + target])
+    })
+  }
+
+  test('recolher durante a espera descarta a resposta sem liberar outra escrita', async ({ page }) => {
+    await simulateCopy(page, 'pt')
+    await page.goto('/' + target)
+    await expectTarget(page)
+    const copy = page.locator(target + ' .project-copy')
+    const toggle = page.locator(target + ' .project-details-toggle')
+    await toggle.press('Tab')
+    await expect(copy).toBeFocused()
+    await page.keyboard.press('Enter')
+    await page.keyboard.press('Shift+Tab')
+    await expect(toggle).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(copy).toHaveCount(0)
+    await page.keyboard.press('Enter')
+    await expect(copy).toBeDisabled()
+    await page.evaluate(() => window.finish(false))
+    await expect(copy).toBeEnabled()
+    await expect(toggle).toBeFocused()
+    await expect(page.locator(target + ' .project-copy-status')).toHaveCount(0)
+    expect(await page.evaluate(() => window.writes)).toEqual([publicOrigin + '/' + target])
+  })
+
+  for (const locale of ['pt', 'en']) {
+    for (const width of [320, 390]) {
+      for (const success of [true, false]) {
+        test(`resposta junto ao aviso (${locale}, ${width}, ${success ? 'sucesso' : 'recusa'})`, async ({ page }) => {
+          await page.setViewportSize({ width, height: width === 320 ? 568 : 844 })
+          await simulateCopy(page, locale)
+          await page.goto('/?keep=a&keep=b' + target)
+          await expectTarget(page)
+          const copy = page.locator(target + ' .project-copy')
+          const exposed = locator => locator.evaluate(el => {
+            const r = el.getBoundingClientRect()
+            const top = document.querySelector('header').getBoundingClientRect().bottom
+            const bottom = document.querySelector('.cookie-consent-banner').getBoundingClientRect().top
+            const x = r.left + r.width / 2
+            const y = r.top + r.height / 2
+            return r.top >= top && r.bottom <= bottom && r.left >= 0 && r.right <= innerWidth &&
+              el.contains(document.elementFromPoint(x, y)) ? [x, y] : null
+          })
+          // Only prepare the initial view. Coordinate taps cannot rescue hidden controls.
+          await copy.evaluate(el => {
+            const bottom = document.querySelector('.cookie-consent-banner').getBoundingClientRect().top
+            scrollBy(0, el.getBoundingClientRect().bottom - bottom + 2)
+          })
+          const point = await exposed(copy)
+          expect(point).not.toBeNull()
+          const before = await historyState(page)
+          await page.touchscreen.tap(...point)
+          await expect(copy).toBeDisabled()
+          await page.touchscreen.tap(...point)
+          await page.evaluate(async ok => {
+            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+            window.finish(ok)
+          }, success)
+          const status = page.locator(target + ' .project-copy-status')
+          await expect(status).toHaveText(success ? labels[locale].success : labels[locale].error)
+          expect(await exposed(status)).not.toBeNull()
+          expect(await exposed(copy)).not.toBeNull()
+          await expect(copy).toBeFocused()
+          if (!success) {
+            const manual = page.getByRole('textbox', { name: labels[locale].manual, exact: true })
+            const address = await exposed(manual)
+            expect(address).not.toBeNull()
+            await page.touchscreen.tap(...address)
+            expect(await manual.evaluate(el => el.value.slice(el.selectionStart, el.selectionEnd))).toBe(publicOrigin + '/' + target)
+          }
+          expect(await page.evaluate(() => window.writes)).toEqual([publicOrigin + '/' + target])
+          expect(await historyState(page)).toEqual(before)
+        })
+      }
+    }
+  }
+})
