@@ -21,13 +21,13 @@ const labels = {
   pt: {
     copy: 'Copiar link do projeto: Energia Consumida',
     success: 'Link copiado.',
-    error: 'Não foi possível copiar. Selecione o link abaixo e copie manualmente.',
+    error: 'Não foi possível copiar. Selecione o link e copie manualmente.',
     manual: 'Link do projeto para cópia manual'
   },
   en: {
     copy: 'Copy project link: Energia Consumida',
     success: 'Link copied.',
-    error: 'Could not copy. Select the link below and copy it manually.',
+    error: 'Could not copy. Select the link and copy it manually.',
     manual: 'Project link for manual copying'
   }
 }

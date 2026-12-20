@@ -11,7 +11,10 @@
         </div>
         <p>{{ $t('ui.projects.intro') }}</p>
       </div>
-      <div class="project-search">
+      <div
+        class="project-search"
+        :class="copyFeedback.layout"
+        :style="copyFeedback.position">
         <label for="project-search">{{ $t('ui.projects.search') }}</label>
         <p id="project-search-hint">{{ $t('ui.projects.searchHint') }}</p>
         <div class="project-search-controls">
@@ -27,12 +30,14 @@
             v-if="searchQuery && visibleProjects.length"
             class="button button-outline"
             type="button"
-            @click="clearSearch">
+            @click="clearFromControls">
             {{ $t('ui.projects.clearSearch') }}
           </button>
           <button
             v-if="normalizedQuery"
+            ref="copySearch"
             class="button button-outline"
+            :aria-busy="copyFeedback.projectId === 'search' && copyFeedback.status === 'pending'"
             type="button"
             v-bind="copyButtonState('search')"
             @focus="focusedCopy = 'search'"
@@ -48,7 +53,10 @@
               : ''
           }}
         </p>
-        <div v-if="copyFeedback.projectId === 'search'" class="project-share">
+        <div
+          v-if="copyFeedback.projectId === 'search'"
+          ref="searchFeedback"
+          class="project-share">
           <p
             v-if="copyFeedback.status !== 'pending'"
             class="project-copy-status search-copy-status"
@@ -291,6 +299,11 @@ export default {
     }
   },
   watch: {
+    '$i18n.locale'() {
+      this.copyFeedback.reveal?.abort()
+      this.copyFeedback.compact = false
+      this.copyFeedback.layout = null
+    },
     searchQuery(value) {
       const limited = limitProjectSearch(value)
       if (value !== limited) {
@@ -298,6 +311,7 @@ export default {
         return
       }
       if (this.copyFeedback.projectId === 'search') {
+        this.copyFeedback.reveal?.abort()
         this.copyVersion += 1
         this.copyFeedback = {}
       }
@@ -309,6 +323,7 @@ export default {
     this.openPermalink(this.$route, true)
     this.syncSearchUrl()
     window.addEventListener('popstate', this.restoreSearchHistory)
+    window.addEventListener('resize', this.resizeTouchResult)
     this.removeSearchHook = this.$router.beforeEach(() => {
       const current =
         window.location.pathname + window.location.search + window.location.hash
@@ -340,11 +355,13 @@ export default {
     })
   },
   beforeUnmount() {
+    this.copyFeedback.reveal?.abort()
     this.permalinkVersion += 1
     this.copyVersion += 1
     this.removePermalinkHook?.()
     this.removeSearchHook?.()
     window.removeEventListener('popstate', this.restoreSearchHistory)
+    window.removeEventListener('resize', this.resizeTouchResult)
     cancelAnimationFrame(this.permalinkFrame)
   },
   methods: {
@@ -404,12 +421,96 @@ export default {
         project.projectId
       )
     },
-    async copySearchLink() {
+    async copySearchLink({ pointerType, currentTarget }) {
+      if (this.copyFeedback.status === 'pending') return
       this.syncSearchUrl()
-      await this.copyLink(
-        publicProjectUrl(new URL(window.location.href)),
-        'search'
-      )
+      const url = new URL(window.location.href)
+      const attempt = this.copyLink(publicProjectUrl(url), 'search')
+      if (pointerType !== 'touch') return attempt
+
+      // A later gesture takes precedence over revealing the clipboard result.
+      const reveal = new AbortController()
+      this.copyFeedback.reveal = reveal
+      const { signal } = reveal
+      const events = [
+        'pointerdown', 'keydown', 'scroll', 'focusin', 'popstate', 'resize'
+      ]
+      const cancel = (event) => {
+        if (event.type !== 'pointerdown' || !currentTarget.contains(event.target))
+          reveal.abort()
+      }
+      for (const event of events) {
+        window.addEventListener(event, cancel, { signal })
+      }
+      try {
+        await attempt
+        await this.$nextTick()
+        if (signal.aborted || location.href !== url.href) return
+        this.showTouchResult(currentTarget)
+      } finally {
+        reveal.abort()
+      }
+    },
+    async clearFromControls({ pointerType }) {
+      this.clearSearch()
+      if (pointerType !== 'touch') return
+      await this.$nextTick()
+      const field = this.$refs.projectSearch
+      const notice = document.querySelector('.cookie-consent-banner')
+      if (!notice || document.activeElement !== field) return
+      const rect = field.getBoundingClientRect()
+      const banner = notice.getBoundingClientRect()
+      const header = document.querySelector('header').getBoundingClientRect()
+      if (rect.top < header.bottom + 8)
+        window.scrollBy({ top: rect.top - header.bottom - 8, behavior: 'instant' })
+      else if (rect.left < banner.right && rect.bottom > banner.top - 8)
+        window.scrollBy({ top: rect.bottom - banner.top + 8, behavior: 'instant' })
+    },
+    async resizeTouchResult() {
+      const feedback = this.copyFeedback
+      if (!feedback.compact) return
+      feedback.layout = null
+      await this.$nextTick()
+      if (feedback === this.copyFeedback && this.$refs.copySearch)
+        this.showTouchResult(this.$refs.copySearch)
+    },
+    showTouchResult(button) {
+      if (!window.matchMedia('(min-width: 560px) and (max-width: 600px) and (max-height: 360px)').matches) return
+      const area = this.$refs.searchFeedback
+      const notice = document.querySelector('.cookie-consent-banner')
+      const top = document.querySelector('header').getBoundingClientRect().bottom
+      const bottom = notice?.getBoundingClientRect().top ?? window.innerHeight
+      if (area.getBoundingClientRect().bottom <= bottom) return
+
+      // Never borrow horizontal space from the field or either action.
+      const controls = button.parentElement
+      const rect = controls.getBoundingClientRect()
+      const y = rect.top + button.offsetTop - controls.firstElementChild.offsetTop
+      const wrapped = y > rect.top + 10
+      // Two rows share the space between header and notice. Keep the
+      // original button centers inside the 44px action row.
+      const center = y + button.offsetHeight / 2
+      const above = center >= (top + bottom) / 2
+      const height = Math.min(44, Math.floor(bottom - top) - 47)
+      // On resize Copy can gain or lose one line without any page scroll.
+      if (height < 26 || rect.bottom < top - button.offsetHeight || rect.top > bottom)
+        return
+      this.copyFeedback.compact = true
+      const row = above
+        ? Math.max(top + height + 2, Math.min(y, bottom - 45))
+        : Math.min(bottom - height - 46, Math.max(y, top + 1))
+      const message = above ? row - height - 1 : row + 45
+      this.copyFeedback.layout = {
+        'touch-result': true,
+        'touch-wrapped': wrapped,
+        'touch-above': above
+      }
+      this.copyFeedback.position = {
+        '--row-shift': row - y + 'px',
+        '--space': Math.max(height, message + height - rect.bottom) + 'px',
+        '--result-top': message - controls.parentElement.getBoundingClientRect().top + 'px',
+        '--result-height': height + 'px'
+      }
     },
     async copyLink(url, projectId) {
       if (this.copyFeedback.status === 'pending') return
@@ -529,5 +630,80 @@ export default {
   .projects-section
   :is(.project-link-input, .project-copy, .project-search-controls button:last-child) {
   scroll-margin-block: clamp(82px, 100vh - 280px, 120px) 220px;
+}
+.project-search-controls [aria-busy='true'] {
+  position: relative;
+}
+.project-search-controls [aria-busy='true']::before {
+  content: '';
+  position: absolute;
+  left: 6px;
+  width: 10px;
+  height: 10px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: copying 0.8s linear infinite;
+}
+@keyframes copying {
+  to { transform: rotate(1turn); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .project-search-controls [aria-busy='true']::before {
+    animation: none;
+  }
+}
+@media (min-width: 560px) and (max-width: 600px) and (max-height: 360px) {
+  .touch-result {
+    position: relative;
+  }
+  .touch-result .project-search-controls > button:last-child,
+  .touch-result:not(.touch-wrapped) .project-search-controls > * {
+    min-height: 44px;
+    height: 44px;
+    translate: 0 var(--row-shift);
+    transform: none;
+    transition: none;
+  }
+  #projects .touch-result :is(#project-search-link, .project-search-controls button:last-child) {
+    scroll-margin-block: 82px min(220px, 59vh);
+  }
+  .touch-result .project-search-controls .button {
+    padding-block: 0;
+  }
+  .touch-result:not(.touch-wrapped) > label {
+    translate: 0 var(--row-shift);
+  }
+  .touch-wrapped.touch-above .project-search-controls > :not(:last-child) {
+    translate: 0 calc(var(--row-shift) - var(--result-height));
+  }
+  .touch-result .project-share {
+    position: absolute;
+    inset: var(--result-top) 0 auto;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: var(--result-height);
+    margin: 0;
+  }
+  .touch-result .search-copy-status {
+    margin: 0;
+    line-height: 14px;
+  }
+  .touch-result .project-share label {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+  .touch-result #project-search-link {
+    flex: 1 0 120px;
+    min-height: 0;
+    height: 100%;
+    padding: 2px 6px;
+    outline-offset: -2px;
+    margin: 0;
+  }
+  .touch-result .project-search-status {
+    margin-top: calc(12px + var(--space));
+  }
 }
 </style>
