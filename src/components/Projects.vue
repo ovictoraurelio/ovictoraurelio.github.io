@@ -647,6 +647,10 @@ export default {
 .project-card {
   scroll-margin-top: 110px;
 }
+/* Let Tab leave room for the pending result above the next card's actions. */
+#project-results > .project-card:has(.project-copy[aria-busy='true']) + .project-card .project-actions > * {
+  scroll-margin-block: 100px min(360px, 50vh);
+}
 .project-share {
   margin-top: 12px;
   font-size: 12px;

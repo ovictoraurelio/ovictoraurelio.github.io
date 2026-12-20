@@ -417,6 +417,57 @@ for (const locale of ['pt', 'en']) {
   })
 }
 
+test.describe('saída do cartão enquanto a cópia está pendente', () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } })
+
+  for (const locale of ['pt', 'en']) {
+    test(`recusa preserva o próximo link visível (${locale})`, async ({ page }) => {
+      await prepare(page, locale)
+      await simulateCopy(page, locale)
+      await page.goto('/')
+      await page.evaluate(() => document.fonts.ready)
+      const reach = async (selector, key) => {
+        for (let i = 0; i < 100; i++) {
+          if (await page.evaluate(s => document.activeElement.matches(s), selector)) return
+          await page.keyboard.press(key)
+        }
+        throw new Error(`Não alcançou ${selector}`)
+      }
+      await reach('.projects-more button', 'Tab')
+      await page.keyboard.press('Enter')
+      await reach(target + ' .project-details-toggle', 'Shift+Tab')
+      await page.keyboard.press('Enter')
+      await page.keyboard.press('Tab')
+      const copy = page.locator(target + ' .project-copy')
+      await expect(copy).toBeFocused()
+      await page.keyboard.press('Enter')
+      await expect(copy).toHaveAttribute('aria-busy', 'true')
+      await page.keyboard.press('Tab')
+      const next = page.locator('#project-indica-filme .project-actions a')
+      const expectLink = async () => {
+        await expect(next).toBeFocused()
+        const free = await next.evaluate(el => {
+          const box = el.getBoundingClientRect()
+          const style = getComputedStyle(el)
+          const ring = parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset)
+          return ring > 0 && box.top - ring >= document.querySelector('header').getBoundingClientRect().bottom &&
+            box.bottom + ring <= innerHeight && el.contains(document.elementFromPoint(
+              box.left + box.width / 2, box.top + box.height / 2
+            ))
+        })
+        expect(free).toBe(true)
+      }
+      await expectLink()
+      await page.evaluate(() => window.finish(false))
+      await expect(page.locator('.project-copy-status')).toHaveText(labels[locale].error)
+      await expectLink()
+      await page.keyboard.press('Shift+Tab')
+      await expect(page.locator('.project-link-input')).toBeFocused()
+      expect(await page.evaluate(() => window.writes)).toEqual([publicOrigin + '/' + target])
+    })
+  }
+})
+
 test.describe('resultado por toque no cartão', () => {
   test.use({ hasTouch: true, isMobile: true })
 
