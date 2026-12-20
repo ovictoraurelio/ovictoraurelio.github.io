@@ -420,30 +420,34 @@ for (const locale of ['pt', 'en']) {
 test.describe('saída do cartão enquanto a cópia está pendente', () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } })
 
+  const advanceWhileCopying = async page => {
+    await page.goto('/')
+    await page.evaluate(() => document.fonts.ready)
+    const reach = async (selector, key) => {
+      for (let i = 0; i < 100; i++) {
+        if (await page.evaluate(s => document.activeElement.matches(s), selector)) return
+        await page.keyboard.press(key)
+      }
+      throw new Error(`Não alcançou ${selector}`)
+    }
+    await reach('.projects-more button', 'Tab')
+    await page.keyboard.press('Enter')
+    await reach(target + ' .project-details-toggle', 'Shift+Tab')
+    await page.keyboard.press('Enter')
+    await page.keyboard.press('Tab')
+    const copy = page.locator(target + ' .project-copy')
+    await expect(copy).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(copy).toHaveAttribute('aria-busy', 'true')
+    await page.keyboard.press('Tab')
+    return page.locator('#project-indica-filme .project-actions a')
+  }
+
   for (const locale of ['pt', 'en']) {
     test(`recusa preserva o próximo link visível (${locale})`, async ({ page }) => {
       await prepare(page, locale)
       await simulateCopy(page, locale)
-      await page.goto('/')
-      await page.evaluate(() => document.fonts.ready)
-      const reach = async (selector, key) => {
-        for (let i = 0; i < 100; i++) {
-          if (await page.evaluate(s => document.activeElement.matches(s), selector)) return
-          await page.keyboard.press(key)
-        }
-        throw new Error(`Não alcançou ${selector}`)
-      }
-      await reach('.projects-more button', 'Tab')
-      await page.keyboard.press('Enter')
-      await reach(target + ' .project-details-toggle', 'Shift+Tab')
-      await page.keyboard.press('Enter')
-      await page.keyboard.press('Tab')
-      const copy = page.locator(target + ' .project-copy')
-      await expect(copy).toBeFocused()
-      await page.keyboard.press('Enter')
-      await expect(copy).toHaveAttribute('aria-busy', 'true')
-      await page.keyboard.press('Tab')
-      const next = page.locator('#project-indica-filme .project-actions a')
+      const next = await advanceWhileCopying(page)
       const expectLink = async () => {
         await expect(next).toBeFocused()
         const free = await next.evaluate(el => {
@@ -464,6 +468,54 @@ test.describe('saída do cartão enquanto a cópia está pendente', () => {
       await page.keyboard.press('Shift+Tab')
       await expect(page.locator('.project-link-input')).toBeFocused()
       expect(await page.evaluate(() => window.writes)).toEqual([publicOrigin + '/' + target])
+    })
+
+    test(`sem aviso, Detalhes mantém o contorno inteiro durante a cópia (${locale})`, async ({ page }) => {
+      await page.setViewportSize({ width: 620, height: 300 })
+      await prepare(page, locale)
+      await simulateCopy(page, locale)
+      const next = await advanceWhileCopying(page)
+      await expect(next).toBeFocused()
+      await page.keyboard.press('Tab')
+      const details = page.locator('#project-indica-filme .project-details-toggle')
+      const expectOutline = async () => {
+        await expect(details).toBeFocused()
+        const free = await details.evaluate(el => {
+          const box = el.getBoundingClientRect()
+          const style = getComputedStyle(el)
+          const ring = parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset)
+          return el.matches(':focus-visible') && ring > 0 &&
+            box.top - ring >= document.querySelector('header').getBoundingClientRect().bottom &&
+            box.bottom + ring <= innerHeight
+        })
+        expect(free).toBe(true)
+      }
+      await expectOutline()
+      await page.evaluate(() => window.finish(false))
+      await expect(page.locator('.project-copy-status')).toHaveText(labels[locale].error)
+      await expectOutline()
+    })
+
+    test(`aviso não cobre o próximo link durante a cópia em paisagem (${locale})`, async ({ page }) => {
+      await page.setViewportSize({ width: 620, height: 320 })
+      await simulateCopy(page, locale)
+      const next = await advanceWhileCopying(page)
+      await expect(page.locator('.cookie-consent-banner')).toBeVisible()
+      const expectReadable = async () => {
+        await expect(next).toBeFocused()
+        const readable = await next.evaluate(el => {
+          const box = el.getBoundingClientRect()
+          const top = document.querySelector('header').getBoundingClientRect().bottom
+          const bottom = document.querySelector('.cookie-consent-banner').getBoundingClientRect().top
+          return box.top >= top && box.bottom <= bottom &&
+            el.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2))
+        })
+        expect(readable).toBe(true)
+      }
+      await expectReadable()
+      await page.evaluate(() => window.finish(false))
+      await expect(page.locator('.project-copy-status')).toHaveText(labels[locale].error)
+      await expectReadable()
     })
   }
 })
