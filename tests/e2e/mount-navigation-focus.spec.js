@@ -3,9 +3,9 @@ const { writeFileSync } = require('node:fs')
 
 const baseURL = process.env.PLAYWRIGHT_BASE_URL || 'http://127.0.0.1:4173'
 
-const prepare = async (browser, width, locale = 'pt-BR', path = '/') => {
+const prepare = async (browser, width, locale = 'pt-BR', path = '/', height = 900) => {
   const context = await browser.newContext({
-    viewport: { width, height: 900 },
+    viewport: { width, height },
     locale,
     reducedMotion: 'reduce',
     serviceWorkers: 'block'
@@ -228,6 +228,110 @@ for (const insideNavigation of [true, false]) {
         await expect(page.locator('.menu-toggle')).toHaveAttribute('aria-expanded', 'false')
         await record(page, 'second-interval-escape')
       }
+      expect(errors).toEqual([])
+    } finally {
+      release()
+      await context.close()
+    }
+  })
+}
+
+const expectSkipFocus = async (page) => {
+  const skip = page.locator('.skip-link[href="#main-content"]')
+  await expect(skip).toBeFocused()
+  await expect(skip).toBeInViewport({ ratio: 1 })
+  expect(await skip.evaluate((link) => {
+    const box = link.getBoundingClientRect()
+    return link.matches(':focus-visible') &&
+      link.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2))
+  })).toBe(true)
+}
+
+for (const path of ['/', '/contact']) {
+  const first = path === '/' ? '.hero-actions .button' : '.contact-direct'
+  const second = path === '/' ? '.hero-actions .text-link' : '.meeting-note a'
+  for (const [width, height, locale] of [[320, 568, 'pt-BR'], [390, 844, 'en-US'], [1440, 900, 'pt-BR']]) {
+    for (const phase of ['before-enter', 'after-enter', 'after-tab']) {
+      test(`atalho de conteúdo em ${path} ${width}px ${phase}`, async ({ browser }) => {
+        const { context, page, release } = await prepare(browser, width, locale, path, height)
+        try {
+          const main = page.locator('#main-content')
+          await expect(page.locator('.skip-link')).toHaveCSS('position', 'fixed')
+          await page.keyboard.press('Tab')
+          await expectSkipFocus(page)
+          if (phase !== 'before-enter') {
+            await page.keyboard.press('Enter')
+            await expect(main).toBeFocused()
+            if (phase === 'after-tab') {
+              await page.keyboard.press('Tab')
+              await expect(page.locator(first)).toBeFocused()
+            }
+          }
+          release()
+          await page.waitForLoadState()
+          await expect(page.locator('header')).toHaveClass(/is-enhanced/)
+          await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+          if (phase === 'before-enter') {
+            await expectSkipFocus(page)
+            await page.keyboard.press('Enter')
+          }
+          await expect(page).toHaveURL(baseURL + path + '#main-content')
+          await expect(main).toBeInViewport()
+          if (phase === 'after-tab') {
+            await expect(page.locator(first)).toBeFocused()
+            await expect(page.locator(first)).toBeInViewport()
+          } else {
+            await expect(main).toBeFocused()
+            await expect.poll(() => main.evaluate(element => element.getBoundingClientRect().top)).toBe(0)
+          }
+          await page.keyboard.press('Tab')
+          await expect(page.locator(phase === 'after-tab' ? second : first)).toBeFocused()
+        } finally {
+          release()
+          await context.close()
+        }
+      })
+    }
+  }
+}
+
+for (const mode of ['direct', 'early-enter', 'advanced', 'no-controller']) {
+  test(`monta o site sem APIs opcionais no atalho de conteúdo: ${mode}`, async ({ browser }) => {
+    const path = mode === 'direct' ? '/#main-content' : '/contact'
+    const { context, page, release } = await prepare(browser, 390, 'pt-BR', path, 844)
+    const errors = []
+    page.on('pageerror', error => errors.push(error.message))
+    try {
+      // Simulate missing features while the real entry module is still held.
+      await page.evaluate((mode) => {
+        if (mode === 'no-controller') {
+          window.AbortController = undefined
+          return
+        }
+        const matches = Element.prototype.matches
+        Element.prototype.matches = function (selector) {
+          if (selector.includes(':is(')) throw new DOMException('Unsupported :is()', 'SyntaxError')
+          return matches.call(this, selector)
+        }
+      }, mode)
+      if (mode !== 'direct') {
+        await page.keyboard.press('Tab')
+        await expectSkipFocus(page)
+        if (mode !== 'no-controller') {
+          await page.keyboard.press('Enter')
+          await expect(page.locator('#main-content')).toBeFocused()
+          if (mode === 'advanced') await page.keyboard.press('Tab')
+        }
+      }
+      release()
+      await page.waitForLoadState()
+      expect(errors).toEqual([])
+      await expect(page.locator('header')).toHaveClass(/is-enhanced/)
+      if (mode === 'advanced') await expect(page.locator('.contact-direct')).toBeFocused()
+      if (mode === 'no-controller') await expectSkipFocus(page)
+      await page.getByRole('button', { name: 'English', exact: true }).click()
+      await expect(page.locator('html')).toHaveAttribute('lang', 'en')
+      await expect(page.locator('.skip-link')).toHaveText('Skip to content')
       expect(errors).toEqual([])
     } finally {
       release()
