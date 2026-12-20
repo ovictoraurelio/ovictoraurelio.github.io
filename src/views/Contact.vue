@@ -370,6 +370,7 @@ export default {
     },
     async submitForm() {
       if (this.isSubmitting) return
+      const hadStatus = this.formStatus !== null
       this.formStatus = null
       this.validationErrorKey = getValidationError(this.formData)
       if (this.validationErrorKey) {
@@ -382,7 +383,7 @@ export default {
       const button = this.$refs.submitButton
       const retryFromButton = hasVisibleFocus(button)
       let submitY = window.scrollY
-      if (retryFromButton) {
+      if (hadStatus) {
         // Removing a previous alert can move the viewport through scroll anchoring.
         this.$nextTick(() => {
           submitY = window.scrollY
@@ -390,12 +391,6 @@ export default {
       }
       this.privacyFocusY = null
       this.isSubmitting = true
-      for (const field of Object.keys(FIELD_LIMITS)) {
-        this.formData[field] = sanitizeText(
-          this.formData[field],
-          FIELD_LIMITS[field]
-        )
-      }
 
       const deviceInfo = getDeviceInfo()
       const payload = buildRequestBody(this.formData, deviceInfo)

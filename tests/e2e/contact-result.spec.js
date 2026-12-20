@@ -185,3 +185,132 @@ for (const [width, height, locale, code, action] of [
     })
   })
 }
+
+for (const failure of ['HTTP 400', 'network']) {
+  test(`preserva o texto local e normaliza só o pedido após ${failure}`, async ({ page, context, baseURL }) => {
+    const requests = []
+    let release
+    const pending = new Promise(resolve => { release = resolve })
+    await context.routeWebSocket('**/*', socket => socket.close())
+    await context.route('**/*', async route => {
+      const request = route.request()
+      if (new URL(request.url()).origin === new URL(baseURL).origin && request.method() === 'GET') return route.continue()
+      if (request.url() !== endpoint || request.method() !== 'POST') return route.abort()
+      const ordinal = requests.push(request)
+      if (ordinal === 1) {
+        await pending
+        if (failure === 'network') return route.abort('failed')
+        return route.fulfill({ status: 400, json: {} })
+      }
+      return route.fulfill({ status: 200, json: {} })
+    })
+    await page.goto('/contact')
+    const draft = ['  Teste   Local ', ' 555  0100 ', 'test@example.invalid', '  Olá!\n\n    Reunião   às 10h\n\tPlano  B  ']
+    const payload = {
+      name: 'Teste Local',
+      phone: '555 0100',
+      email: 'test@example.invalid',
+      message: 'Olá!\n\n Reunião às 10h\n Plano B'
+    }
+    const fields = page.locator('.contact-form input, .contact-form textarea')
+    const values = () => fields.evaluateAll(elements => elements.map(el => el.value))
+    for (const [i, value] of draft.entries()) await fields.nth(i).fill(value)
+    expect(await values()).toEqual(draft)
+    const button = page.locator('.form-submit button')
+    await page.keyboard.press('Tab')
+    await expect(button).toBeFocused()
+    await page.keyboard.press('Enter')
+    try {
+      await expect(button).toBeDisabled()
+      await expect.poll(() => requests.length).toBe(1)
+      expect(requests[0].postDataJSON()).toMatchObject(payload)
+      expect.soft(await values()).toEqual(draft)
+    } finally {
+      release()
+    }
+    const status = page.locator('.form-status')
+    await expect(status).toHaveAttribute('role', 'alert')
+    const response = await requests[0].response()
+    if (failure === 'network') expect(requests[0].failure()).toBeTruthy()
+    else expect(response.status()).toBe(400)
+    expect(await values()).toEqual(draft)
+    await expect(button).toBeFocused()
+    await page.keyboard.press('Shift+Tab')
+    await expect(page.locator('#message')).toBeFocused()
+    await page.keyboard.press('Control+End')
+    await page.keyboard.insertText('  amanhã')
+    expect(await values()).toEqual([...draft.slice(0, 3), draft[3] + '  amanhã'])
+    await page.keyboard.press('Tab')
+    expect(requests).toHaveLength(1)
+    await page.keyboard.press('Space')
+    await expect(status).toHaveAttribute('role', 'status')
+    expect(requests).toHaveLength(2)
+    expect((await requests[1].response()).status()).toBe(200)
+    expect(requests[1].postDataJSON()).toMatchObject({ ...payload, message: payload.message + ' amanhã' })
+    expect(await values()).toEqual(['', '', '', ''])
+  })
+}
+
+test.describe('reenvio por toque com o aviso aberto', () => {
+  test.use({ viewport: { width: 320, height: 568 }, hasTouch: true })
+
+  for (const code of [200, 400]) {
+    test(`mostra a resposta HTTP ${code} após editar o rascunho`, async ({ page, context, baseURL }) => {
+      const requests = []
+      let release
+      const pending = new Promise(resolve => { release = resolve })
+      await context.routeWebSocket('**/*', socket => socket.close())
+      await context.route('**/*', async route => {
+        const request = route.request()
+        if (request.method() === 'GET' && new URL(request.url()).origin === new URL(baseURL).origin) return route.continue()
+        if (request.method() !== 'POST' || request.url() !== endpoint) return route.abort()
+        const ordinal = requests.push(request)
+        if (ordinal === 2) await pending
+        return route.fulfill({ status: ordinal === 1 ? 400 : code, json: {} })
+      })
+      await page.goto('/contact')
+      const fields = page.locator('form input, form textarea')
+      for (const [i, value] of ['Test', '5550100', 'test@example.invalid', 'Olá!'].entries()) {
+        await fields.nth(i).fill(value)
+      }
+      const button = page.locator('.form-submit button')
+      const status = page.locator('.form-status')
+      const tap = async locator => {
+        const { x, y, width, height } = await locator.boundingBox()
+        const point = { x: x + width / 2, y: y + height / 2 }
+        expect(await locator.evaluate((el, p) => el.contains(document.elementFromPoint(p.x, p.y)), point)).toBe(true)
+        await page.touchscreen.tap(point.x, point.y)
+      }
+      await button.evaluate(el => el.scrollIntoView({ block: 'center' }))
+      await tap(button)
+      await expect(status).toHaveAttribute('role', 'alert')
+      const message = page.locator('#message')
+      await button.evaluate(el => el.scrollIntoView({ block: 'center' }))
+      await tap(message)
+      await expect(message).toBeFocused()
+      await page.keyboard.insertText('  revisão')
+      await page.evaluate(() => new Promise(requestAnimationFrame))
+      await tap(button)
+      try {
+        await expect(button).toBeDisabled()
+        await expect(status).toHaveCount(0)
+        await page.evaluate(() => new Promise(requestAnimationFrame))
+      } finally {
+        release()
+      }
+      await expect(status).toHaveAttribute('role', code === 200 ? 'status' : 'alert')
+      expect(requests).toHaveLength(2)
+      expect((await requests[1].response()).status()).toBe(code)
+      await expect(button).not.toBeFocused()
+      expect(await status.evaluate(async el => {
+        await new Promise(requestAnimationFrame)
+        const range = document.createRange()
+        range.selectNodeContents(el)
+        const text = range.getBoundingClientRect()
+        return text.height > 0 &&
+          text.top >= document.querySelector('.site-header').getBoundingClientRect().bottom &&
+          text.bottom <= document.querySelector('.cookie-consent-banner').getBoundingClientRect().top
+      })).toBe(true)
+    })
+  }
+})
