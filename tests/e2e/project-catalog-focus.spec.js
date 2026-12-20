@@ -414,3 +414,57 @@ for (const locale of ['pt-BR', 'en-US']) {
     })
   }
 }
+
+for (const locale of ['pt-BR', 'en-US']) {
+  test.describe(`retorno a Copiar em janela baixa, ${locale}`, () => {
+    test.use({ locale, viewport: { width: 620, height: 320 }, isMobile: true, hasTouch: true, serviceWorkers: 'block' })
+
+    test('mostra o endereço e o contorno ao voltar e permite repetir a cópia', async ({ page, context, baseURL }) => {
+      await context.routeWebSocket('**/*', socket => socket.close())
+      await context.route('**/*', route => {
+        const req = route.request()
+        return new URL(req.url()).origin === new URL(baseURL).origin && req.method() === 'GET'
+          ? route.continue() : route.abort()
+      })
+      await context.addInitScript(() => {
+        window.calls = []
+        Object.defineProperty(navigator, 'clipboard', {
+          value: { async writeText(url) {
+            window.calls.push(url)
+            if (window.calls.length === 1) throw new DOMException('Denied', 'NotAllowedError')
+          } }
+        })
+      })
+      const path = '/?keep=a&projectSearch=CEP&keep=b'
+      await page.goto(path)
+      const copy = page.locator('.project-search-controls button').last()
+      await expect(page.locator('.cookie-consent-banner')).toBeVisible()
+      // Match the starting position of a touch just between the two fixed layers.
+      const point = await copy.evaluate(el => {
+        const top = document.querySelector('header').getBoundingClientRect().bottom
+        const bottom = document.querySelector('.cookie-consent-banner').getBoundingClientRect().top
+        const r = el.getBoundingClientRect()
+        window.scrollBy(0, r.top + r.height / 2 - (top + bottom) / 2)
+        const x = r.left + r.width / 2
+        const y = (top + bottom) / 2
+        return { x, y, free: el.contains(document.elementFromPoint(x, y)) }
+      })
+      expect(point.free).toBe(true)
+      await page.touchscreen.tap(point.x, point.y)
+      const manual = page.locator('#project-search-link')
+      await expect(manual).toBeVisible()
+      await page.keyboard.press('Tab')
+      const url = 'https://victoraurelio.com' + path
+      expect(await manual.evaluate(el => el.value.slice(el.selectionStart, el.selectionEnd))).toBe(url)
+      await checkFocus(manual)
+      await page.keyboard.press('Shift+Tab')
+      await checkFocus(copy)
+      expect(await page.evaluate(() => window.calls)).toEqual([url])
+      await page.keyboard.press('Enter')
+      await expect(manual).toHaveCount(0)
+      expect(await page.evaluate(() => window.calls)).toEqual([url, url])
+      await expect(page).toHaveURL(path)
+      await expect(page.getByRole('searchbox')).toHaveValue('CEP')
+    })
+  })
+}
