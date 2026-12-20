@@ -137,6 +137,73 @@ const sanitizeUrl = (value) => {
   }
 }
 
+const preserveSkipFocus = (active) => {
+  if (!active || !document.hasFocus()) return
+  const skipSelector = 'a.skip-link[href="#main-content"]'
+  const links = '#main-content .hero-actions a, #main-content .contact-aside a'
+  const skip = active.matches(skipSelector)
+  const continuation =
+    location.hash === '#main-content' && active.matches(links)
+  if (!skip && !continuation) return
+
+  // The browser can refocus the fragment after replacing the static document.
+  const url = location.href
+  let cancelled = false
+  const cancel = () => {
+    if (cancelled) return
+    cancelled = true
+    window.removeEventListener('keydown', cancel, true)
+    window.removeEventListener('pointerdown', cancel, true)
+    window.removeEventListener('wheel', cancel, true)
+    window.removeEventListener('blur', cancel)
+  }
+  window.addEventListener('keydown', cancel, true)
+  window.addEventListener('pointerdown', cancel, true)
+  window.addEventListener('wheel', cancel, true)
+  window.addEventListener('blur', cancel)
+  requestAnimationFrame(() => {
+    if (cancelled) return
+    cancel()
+    const current = document.activeElement
+    if (
+      active.isConnected ||
+      !document.hasFocus() ||
+      location.href !== url ||
+      (current !== document.body &&
+        !(location.hash === '#main-content' && current?.id === 'main-content'))
+    )
+      return
+
+    // A reader may already have scrolled past the fragment.
+    if (
+      continuation &&
+      document.getElementById('main-content')?.getBoundingClientRect().top < 0
+    )
+      return
+    const target = skip
+      ? document.querySelector(skipSelector)
+      : Array.from(document.querySelectorAll(links)).find(
+          (link) => link.href === active.href
+        )
+    target?.focus({ preventScroll: skip })
+  })
+  return cancel
+}
+
+const preserveSkipFocusOnMount = (app) => {
+  const mount = app.mount
+  app.mount = (...args) => {
+    app.mount = mount
+    const cancel = preserveSkipFocus(document.activeElement)
+    try {
+      return mount(...args)
+    } catch (error) {
+      cancel?.()
+      throw error
+    }
+  }
+}
+
 const globalState = reactive({
   openSite: false
 })
@@ -192,6 +259,7 @@ export const createApp = ViteSSG(
   ({ app, head, router, isClient }) => {
     preserveNavigationFocusOnMount(app, isClient)
     app.use(trackingPlugin)
+    if (isClient) preserveSkipFocusOnMount(app)
 
     const i18n = createI18n({
       locale: getBrowserLocale(),
