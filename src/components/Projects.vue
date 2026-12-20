@@ -83,7 +83,8 @@
               readonly
               :value="copyFeedback.url"
               @focus="$event.target.select()"
-              @click="$event.target.select()" />
+              @click="selectSearchLink"
+              @blur="searchLinkAnchor?.controller.abort()" />
           </template>
         </div>
       </div>
@@ -260,6 +261,7 @@ export default {
     searchQuery: '',
     searchLimit: PROJECT_SEARCH_LIMIT,
     focusedCopy: null,
+    searchLinkAnchor: null,
     restoringSearch: false,
     copyFeedback: {},
     copyVersion: 0,
@@ -331,6 +333,7 @@ export default {
     window.addEventListener('popstate', this.restoreSearchHistory)
     window.addEventListener('resize', this.resizeTouchResult)
     this.removeSearchHook = this.$router.beforeEach(() => {
+      this.searchLinkAnchor?.controller.abort()
       const current =
         window.location.pathname + window.location.search + window.location.hash
       // The router saves the previous entry from state.current before pushing.
@@ -361,6 +364,7 @@ export default {
     })
   },
   beforeUnmount() {
+    this.searchLinkAnchor?.controller.abort()
     this.copyFeedback.reveal?.abort()
     this.permalinkVersion += 1
     this.copyVersion += 1
@@ -517,13 +521,43 @@ export default {
       else if (rect.left < banner.right && rect.bottom > banner.top - 8)
         window.scrollBy({ top: rect.bottom - banner.top + 8, behavior: 'instant' })
     },
+    selectSearchLink({ currentTarget: field }) {
+      field.select()
+      this.searchLinkAnchor?.controller.abort()
+      const controller = new AbortController()
+      this.searchLinkAnchor = { controller, field, y: window.scrollY, href: location.href }
+      controller.signal.onabort = () => { this.searchLinkAnchor = null }
+      // A new gesture wins even before the browser emits its first scroll.
+      const options = { signal: controller.signal, passive: true }
+      for (const type of ['pointerdown', 'wheel', 'keydown', 'popstate', 'blur'])
+        window.addEventListener(type, () => controller.abort(), options)
+      window.addEventListener('scroll', () => {
+        if (window.scrollY !== this.searchLinkAnchor.y) controller.abort()
+      }, options)
+    },
     async resizeTouchResult() {
       const feedback = this.copyFeedback
-      if (!feedback.compact) return
-      feedback.layout = null
-      await this.$nextTick()
-      if (feedback === this.copyFeedback && this.$refs.copySearch)
-        this.showTouchResult(this.$refs.copySearch)
+      const anchor = this.searchLinkAnchor
+      if (feedback.compact) {
+        feedback.layout = null
+        await this.$nextTick()
+        if (feedback !== this.copyFeedback || !this.$refs.copySearch) return
+        await this.showTouchResult(this.$refs.copySearch)
+        await this.$nextTick()
+      }
+      // Reflow can change scrollY between resize events without a new gesture.
+      if (!anchor || anchor.controller.signal.aborted || anchor.href !== location.href ||
+        anchor.field !== document.activeElement) return
+
+      anchor.y = window.scrollY
+      const rect = anchor.field.getBoundingClientRect()
+      const top = document.querySelector('header').getBoundingClientRect().bottom
+      const notice = document.querySelector('.cookie-consent-banner')?.getBoundingClientRect()
+      const bottom = notice && rect.left < notice.right && rect.right > notice.left
+        ? notice.top : window.innerHeight
+      if (rect.top >= top && rect.bottom <= bottom) return
+      window.scrollBy({ top: (rect.top + rect.bottom - top - bottom) / 2, behavior: 'instant' })
+      anchor.y = window.scrollY
     },
     fitAboveSearch(feedback, message, field, top) {
       const heading = this.$el.querySelector('.section-heading')
@@ -555,7 +589,8 @@ export default {
       const banner = notice?.getBoundingClientRect()
       const bottom = banner?.top ?? window.innerHeight
       const bounds = area.getBoundingClientRect()
-      if (bounds.bottom <= bottom) return
+      // The selected field can come back from above the viewport on resize.
+      if (bounds.bottom <= bottom && !(this.searchLinkAnchor && banner && hasResultColumn())) return
 
       // Use the free column beside the notice without moving the controls.
       if (hasResultColumn()) {

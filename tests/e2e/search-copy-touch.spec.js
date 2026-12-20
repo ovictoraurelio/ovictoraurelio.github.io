@@ -262,3 +262,62 @@ for (const locale of ['pt', 'en']) {
     })
   }
 }
+
+for (const [width, steps] of [[390, []], [844, []], [390, [390, 680]]]) {
+  test(`endereço selecionado por toque continua visível ao redimensionar de ${width}px${steps.length ? ' em etapas' : ''}`, async ({ page, baseURL }) => {
+    await page.route('**/*', route => new URL(route.request().url()).origin === baseURL
+      ? route.continue() : route.abort())
+    await page.addInitScript(() => {
+      window.writes = []
+      Object.defineProperty(navigator, 'clipboard', {
+        value: { writeText: url => {
+          window.writes.push(url)
+          return Promise.reject(new DOMException('Denied', 'NotAllowedError'))
+        } }
+      })
+    })
+    const height = width === 390 ? 844 : 390
+    await page.setViewportSize({ width, height })
+    await page.goto('/?keep=a&keep=b')
+    await page.evaluate(() => document.fonts.ready)
+    const search = page.locator('#project-search')
+    for (let i = 0; i < 60 && !await search.evaluate(el => el === document.activeElement); i++)
+      await page.keyboard.press('Tab')
+    await expect(search).toBeFocused()
+    await page.keyboard.type('CEP')
+    const tap = async control => {
+      const [x, y] = await control.evaluate(el => {
+        const r = el.getBoundingClientRect()
+        const x = r.left + r.width / 2
+        const y = r.top + r.height / 2
+        if (!el.contains(document.elementFromPoint(x, y))) throw new Error('Centro encoberto')
+        return [x, y]
+      })
+      await page.touchscreen.tap(x, y)
+    }
+    await tap(page.locator('.project-search-controls button:last-child'))
+    const link = page.locator('#project-search-link')
+    await expect(link).toBeVisible()
+    if (width === 844) await page.keyboard.press('Tab')
+    await tap(link)
+    const url = 'https://victoraurelio.com/?keep=a&keep=b&projectSearch=CEP'
+    const check = async () => {
+      await expect(link).toBeFocused()
+      expect(await link.evaluate(el => el.value.slice(el.selectionStart, el.selectionEnd))).toBe(url)
+      await expect.poll(() => link.evaluate(el => {
+        const r = el.getBoundingClientRect()
+        return r.top >= document.querySelector('header').getBoundingClientRect().bottom &&
+          r.bottom <= document.querySelector('.cookie-consent-banner').getBoundingClientRect().top &&
+          el === document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+      })).toBe(true)
+    }
+    await check()
+    for (const step of steps) {
+      await page.setViewportSize({ width: step, height: width })
+      await check()
+    }
+    await page.setViewportSize({ width: height, height: width })
+    await check()
+    expect(await page.evaluate(() => window.writes)).toEqual([url])
+  })
+}
