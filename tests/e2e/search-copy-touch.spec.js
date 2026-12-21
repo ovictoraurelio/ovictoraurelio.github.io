@@ -900,3 +900,35 @@ test.describe('seleção do endereço com mouse', () => {
     }
   })
 })
+
+test.describe('endereço em paisagem com pouca altura livre', () => {
+  test.use({ hasTouch: true, isMobile: true })
+
+  test('toque após recusa mantém o alvo inteiro e ao menos 44 px', async ({ page, baseURL }) => {
+    const { copy, link } = await prepareSearchCopy(page, baseURL, 'pt', { width: 844, height: 361 }, true)
+    const tap = async target => {
+      const center = await target.evaluate(el => {
+        const r = el.getBoundingClientRect()
+        for (const x of [r.left + 10, r.left + r.width / 2, r.right - 10])
+          for (const y of [r.top + 1, r.top + r.height / 2, r.bottom - 1])
+            if (!el.contains(document.elementFromPoint(x, y))) throw new Error('Alvo encoberto')
+        return [r.left + r.width / 2, r.top + r.height / 2]
+      })
+      await page.touchscreen.tap(...center)
+    }
+    await tap(copy)
+    await expect(copy).toHaveAttribute('aria-busy', 'true')
+    const scroll = await page.evaluate(() => window.scrollY)
+    await page.evaluate(() => window.deny())
+    const url = 'https://victoraurelio.com/?keep=a&keep=b&projectSearch=CEP'
+    await expect(link).toHaveValue(url)
+    await expect(copy).toBeFocused()
+    expect(await link.evaluate(el => el.getBoundingClientRect().height)).toBeGreaterThanOrEqual(44)
+    await tap(link)
+    await expect(link).toBeFocused()
+    expect(await link.evaluate(el => el.value.slice(el.selectionStart, el.selectionEnd))).toBe(url)
+    await expect(page.locator('.cookie-consent-banner')).toBeVisible()
+    expect(await page.evaluate(() => window.scrollY)).toBe(scroll)
+    expect(await page.evaluate(() => window.writes)).toEqual([url])
+  })
+})

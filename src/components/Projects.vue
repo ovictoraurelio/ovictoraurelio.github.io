@@ -695,6 +695,7 @@ export default {
       const banner = notice?.getBoundingClientRect()
       const bottom = banner?.top ?? window.innerHeight
       const bounds = area.getBoundingClientRect()
+      let shortLink = false
       // Keep the confirmation on its own line, beside the notice and below Copy.
       if (!compact) {
         if (!banner) return
@@ -714,10 +715,15 @@ export default {
         const x = field.left + field.width / 2
         const y = field.top + field.height / 2
         if (!covered && !(x >= banner.left && x <= banner.right && y >= banner.top && y <= banner.bottom)) return
-        if (!hasResultColumn() || bounds.top < top || bounds.bottom > window.innerHeight) return
-        if (sideWidth >= 120 ? sideWidth < text.width :
-          bounds.width < text.width + 8 + 120 || button.parentElement.getBoundingClientRect().bottom + field.height + 8 > bottom)
-          return
+        if (!hasResultColumn() || bounds.top < top) return
+        // A static edit can leave just enough room for a 44px target above a wide notice.
+        if (sideWidth < 120) {
+          const space = bottom - button.parentElement.getBoundingClientRect().bottom
+          if (bounds.width < text.width + 8 + 120 || space < 46) return
+          shortLink = space < field.height + 8 && y < window.innerHeight
+          if (!shortLink && space < field.height + 8) return
+        } else if (sideWidth < text.width) return
+        if (!shortLink && bounds.bottom > window.innerHeight) return
       }
       // The selected field can come back from above the viewport on resize.
       if (!temporaryColumn && bounds.bottom <= bottom && !(clicked && banner && hasResultColumn())) return
@@ -729,7 +735,7 @@ export default {
         const inset = bounds.width - side >= 120 ? side : 0
         // A column used only during resize must not replace the original layout.
         if (compact && !temporaryColumn) this.copyFeedback.compact = true
-        this.copyFeedback.layout = { 'touch-flow': true, 'touch-tight': !!banner && !inset }
+        this.copyFeedback.layout = { 'touch-flow': true, 'touch-tight': !!banner && !inset, 'short-link': shortLink }
         this.copyFeedback.position = { '--result-inset': inset + 'px' }
         if (inset) return
 
@@ -967,6 +973,9 @@ export default {
   translate: 0 var(--message-shift, 0);
   margin: 0;
   line-height: 16px;
+}
+.touch-flow.short-link #project-search-link {
+  min-height: 44px;
 }
 .touch-flow .project-share label {
   position: absolute;
