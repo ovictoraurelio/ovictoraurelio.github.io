@@ -513,7 +513,6 @@ export default {
         events.push('wheel', 'touchmove')
       let initialScroll = window.scrollY
       let rotated = false
-      let clamped = false
       // Read the browser's anchored position immediately after Vue patches the result or its margin.
       // Rounding the section edge cannot distinguish anchoring from a later one-pixel scroll.
       let renderedScroll
@@ -527,7 +526,7 @@ export default {
       }
       const firstTurn = (scroll, limit) => {
         // Only accept the browser's clamp when the original position no longer exists.
-        clamped = document.activeElement === currentTarget && initialScroll > limit && scroll === limit
+        const clamped = document.activeElement === currentTarget && initialScroll > limit && scroll === limit
         if (clamped) initialScroll = limit
         rotated = true
       }
@@ -559,7 +558,7 @@ export default {
             feedback.pressedWhilePending) return false
           if (!rotated) return window.scrollY === initialScroll
           if (!position) return false
-          if (clamped && window.scrollY !== renderedScroll) return false
+          if (window.scrollY !== renderedScroll) return false
           // Native anchoring can move scrollY but keeps the content below the search in place.
           return window.scrollY === position.scroll ||
             Math.abs(this.$el.getBoundingClientRect().bottom - position.bottom) < 1

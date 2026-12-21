@@ -1117,3 +1117,50 @@ test.describe('prioridade da posição após o giro', () => {
     })
   }
 })
+
+test.describe('posição após giro sem limitação da página', () => {
+  test.use({ isMobile: false, hasTouch: false })
+  for (const [locale, width, phase, step] of [
+    ['pt', 844, 'inserção', -1],
+    ['en', 1094, 'margem', 1]
+  ]) {
+    test(`recusa respeita movimento na ${phase} (${locale})`, async ({ page, baseURL }) => {
+      const { copy } = await prepareSearchCopy(page, baseURL, locale, { width: 390, height: 844 }, true)
+      await page.keyboard.press('Tab')
+      await page.keyboard.press('Tab')
+      await expect(copy).toBeFocused()
+      const portrait = await page.evaluate(() => scrollY)
+      await page.keyboard.press('Enter')
+      await expect(copy).toHaveAttribute('aria-busy', 'true')
+      await page.evaluate(({ phase, step }) => {
+        const root = document.querySelector('.project-search')
+        const observer = new MutationObserver(() => {
+          if (!root.querySelector('.search-copy-status')) return
+          if (phase === 'margem' && !root.classList.contains('touch-tight')) return
+          observer.disconnect()
+          const before = scrollY
+          window.scrollTo(0, before + step)
+          window.movement = [before, scrollY]
+        })
+        observer.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] })
+        // Reply after the pending copy's resize listener, in the same event.
+        window.addEventListener('resize', () => {
+          window.turn = [scrollY, document.documentElement.scrollHeight - innerHeight]
+          window.deny()
+        }, { once: true })
+      }, { phase, step })
+      await page.setViewportSize({ width, height: 390 })
+      await expect(page.locator('.search-copy-status')).toBeAttached()
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+      const { turn, movement, end } = await page.evaluate(() => ({
+        turn: window.turn, movement: window.movement, end: scrollY
+      }))
+      expect(turn[0]).toBe(portrait)
+      expect(turn[1]).toBeGreaterThan(portrait)
+      expect(movement[1]).toBe(movement[0] + step)
+      expect(end).toBe(movement[1])
+      await expect(copy).toBeFocused()
+      expect(await page.evaluate(() => window.writes)).toEqual(['https://victoraurelio.com/?keep=a&keep=b&projectSearch=CEP'])
+    })
+  }
+})
