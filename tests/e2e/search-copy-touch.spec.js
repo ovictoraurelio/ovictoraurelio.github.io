@@ -504,6 +504,83 @@ test.describe('seleção do endereço com mouse', () => {
     })
   }
 
+  for (const locale of ['pt', 'en']) {
+    test(`mudar a altura durante a seleção mantém a coluna até soltar (${locale})`, async ({ page, baseURL }) => {
+      const { link } = await denySearchCopyByKeyboard(page, baseURL, locale, { width: 620, height: 280 })
+      await page.keyboard.press('Tab')
+      await expect(link).toBeFocused()
+      const { x, y } = await link.evaluate(el => {
+        const r = el.getBoundingClientRect()
+        return { x: r.left + 5, y: r.top + r.height / 2 + 6 }
+      })
+      const selection = () => link.evaluate(el => el.value.slice(el.selectionStart, el.selectionEnd))
+      const url = await link.inputValue()
+      expect(await selection()).toBe(url)
+      await page.mouse.move(x, y)
+      await page.mouse.down()
+      await page.mouse.move(x + 19, y, { steps: 3 })
+      const prefix = await selection()
+      expect(prefix.length).toBeGreaterThan(0)
+      await page.setViewportSize({ width: 620, height: 320 })
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+      expect(await selection()).toBe(prefix)
+      await page.mouse.move(x + 38, y, { steps: 3 })
+      const extended = await selection()
+      await page.mouse.up()
+      expect(extended.startsWith(prefix)).toBe(true)
+      expect(extended.length).toBeGreaterThan(prefix.length)
+      expect(extended.length).toBeLessThan(url.length)
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+      expect(await selection()).toBe(extended)
+      await expect(link).toBeFocused()
+      expect(await page.evaluate(() => window.writes)).toEqual([url])
+    })
+  }
+
+  test('segunda pressão antes do próximo quadro adia a largura disponível até a última soltura', async ({ page, baseURL }) => {
+    async function drag(tab, repeat) {
+      const { link } = await denySearchCopyByKeyboard(tab, baseURL, 'pt', { width: 620, height: 280 })
+      await tab.keyboard.press('Tab')
+      await expect(link).toBeFocused()
+      const box = () => link.evaluate(el => {
+        const r = el.getBoundingClientRect()
+        return [r.left, r.top, r.width, r.height]
+      })
+      const initial = await box()
+      const x = initial[0] + 5
+      const y = initial[1] + initial[3] / 2 + 6
+      await tab.mouse.move(x, y)
+      await tab.mouse.down()
+      await tab.mouse.move(x + 19, y, { steps: 3 })
+      await tab.setViewportSize({ width: 620, height: 320 })
+      await tab.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+      await tab.mouse.move(x + 38, y, { steps: 3 })
+      if (repeat) {
+        // Hold the queued frame until the next press, independent of machine speed.
+        await tab.clock.pauseAt(new Date('2026-01-01T12:01:00Z'))
+        await tab.mouse.up()
+        await tab.mouse.down()
+        await tab.clock.runFor(48)
+        expect(await box()).toEqual(initial)
+      }
+      await tab.mouse.up()
+      if (repeat) await tab.clock.runFor(48)
+      else await tab.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+      await expect(link).toBeFocused()
+      expect(await tab.evaluate(() => window.writes)).toEqual([await link.inputValue()])
+      const result = await box()
+      expect(result).not.toEqual(initial)
+      return result
+    }
+
+    // The notice can require a different layout. Compare with a single release.
+    const control = await page.context().newPage()
+    const expected = await drag(control, false)
+    await control.close()
+    await page.clock.install({ time: new Date('2026-01-01T12:00:00Z') })
+    expect(await drag(page, true)).toEqual(expected)
+  })
+
   for (const focused of [false, true]) {
     test(`soltar o mouse preserva o trecho escolhido ${focused ? 'após Tab' : 'sem foco prévio'}`, async ({ page, baseURL }) => {
       const { copy, link } = await denySearchCopyByKeyboard(page, baseURL, 'pt', { width: 620, height: 320 })

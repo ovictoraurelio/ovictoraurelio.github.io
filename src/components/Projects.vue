@@ -525,13 +525,23 @@ export default {
       else if (rect.left < banner.right && rect.bottom > banner.top - 8)
         window.scrollBy({ top: rect.bottom - banner.top + 8, behavior: 'instant' })
     },
-    startSearchLinkPress({ pointerId, clientX, clientY }) {
+    startSearchLinkPress({ pointerId, pointerType, clientX, clientY, currentTarget }) {
       const feedback = this.copyFeedback
       feedback.dragged = false
       this.searchLinkPress?.abort()
       const press = new AbortController()
-      this.searchLinkPress = press
-      press.signal.onabort = () => { this.searchLinkPress = null }
+      this.searchLinkPress = { abort: () => press.abort(), pointerType, resized: false }
+      press.signal.onabort = () => {
+        const { resized } = this.searchLinkPress
+        this.searchLinkPress = null
+        // Let mouseup and click finish before moving the text under the pointer.
+        if (resized) requestAnimationFrame(() => {
+          if (!currentTarget.isConnected || feedback !== this.copyFeedback) return
+          // A second press before this frame inherits the pending layout.
+          if (this.searchLinkPress) this.searchLinkPress.resized = true
+          else this.resizeTouchResult({ layoutOnly: true })
+        })
+      }
       const options = { signal: press.signal, capture: true }
       const release = event => {
         if (event.pointerId !== pointerId) return
@@ -564,9 +574,13 @@ export default {
         if (window.scrollY !== this.searchLinkAnchor.y) controller.abort()
       }, options)
     },
-    async resizeTouchResult() {
+    async resizeTouchResult({ layoutOnly = false } = {}) {
+      if (this.searchLinkPress?.pointerType === 'mouse') {
+        this.searchLinkPress.resized = true
+        return
+      }
       const feedback = this.copyFeedback
-      const anchor = this.searchLinkAnchor
+      const anchor = layoutOnly ? null : this.searchLinkAnchor
       // Leaving the link cancels scroll tracking, not its need for space.
       const field = this.$refs.searchFeedback?.querySelector('input')
       const banner = field && !feedback.compact && hasResultColumn() &&
@@ -578,7 +592,7 @@ export default {
         await this.$nextTick()
         if (feedback !== this.copyFeedback || !this.$refs.copySearch) return
         if (feedback.compact || needsColumn) {
-          await this.showTouchResult(this.$refs.copySearch, needsColumn)
+          await this.showTouchResult(this.$refs.copySearch, needsColumn, anchor?.clicked)
           await this.$nextTick()
         }
       }
@@ -618,7 +632,7 @@ export default {
       }
       feedback.position['--message-shift'] = end - message.bottom + 'px'
     },
-    async showTouchResult(button, temporaryColumn = false) {
+    async showTouchResult(button, temporaryColumn = false, clicked = false) {
       if (!window.matchMedia('(min-width: 560px) and (max-height: 360px)').matches) return
       const area = this.$refs.searchFeedback
       const notice = document.querySelector('.cookie-consent-banner')
@@ -627,7 +641,7 @@ export default {
       const bottom = banner?.top ?? window.innerHeight
       const bounds = area.getBoundingClientRect()
       // The selected field can come back from above the viewport on resize.
-      if (!temporaryColumn && bounds.bottom <= bottom && !(this.searchLinkAnchor?.clicked && banner && hasResultColumn())) return
+      if (!temporaryColumn && bounds.bottom <= bottom && !(clicked && banner && hasResultColumn())) return
 
       // Use the free column beside the notice without moving the controls.
       if (hasResultColumn()) {
