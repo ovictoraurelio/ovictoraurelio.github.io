@@ -839,6 +839,13 @@ export default {
   margin: 0;
   outline-offset: -2px;
 }
+/* Leave room above Copy on keyboard return from the manual link. */
+@media (min-width: 601px) {
+  .app-container:has(> .cookie-consent-banner)
+    #projects .project-search:has(#project-search-link) .project-search-controls button:last-child {
+    scroll-margin-block-end: min(220px, 50vh);
+  }
+}
 @media (min-width: 560px) and (max-width: 600px) and (max-height: 360px) {
   .touch-result {
     position: relative;

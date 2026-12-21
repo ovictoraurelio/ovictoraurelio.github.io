@@ -329,3 +329,69 @@ for (const [width, steps] of [[390, []], [844, []], [390, [390, 680]]]) {
     expect(await page.evaluate(() => window.writes)).toEqual([url])
   })
 }
+
+for (const locale of ['pt', 'en']) {
+  test(`Shift+Tab revela Copiar após redimensionar o endereço selecionado (${locale})`, async ({ page, baseURL }) => {
+    await page.route('**/*', route => new URL(route.request().url()).origin === baseURL
+      ? route.continue() : route.abort())
+    await page.addInitScript(locale => {
+      localStorage.setItem('preferredLocale', locale)
+      window.writes = []
+      Object.defineProperty(navigator, 'clipboard', {
+        value: { writeText: url => {
+          window.writes.push(url)
+          return Promise.reject(new DOMException('Denied', 'NotAllowedError'))
+        } }
+      })
+    }, locale)
+    await page.setViewportSize({ width: 600, height: 280 })
+    await page.goto('/?keep=a&keep=b')
+    await page.evaluate(() => document.fonts.ready)
+    const search = page.locator('#project-search')
+    for (let i = 0; i < 60 && !await search.evaluate(el => el === document.activeElement); i++)
+      await page.keyboard.press('Tab')
+    await expect(search).toBeFocused()
+    await page.keyboard.type('CEP')
+    const copy = page.locator('.project-search-controls button:last-child')
+    const link = page.locator('#project-search-link')
+    const url = 'https://victoraurelio.com/?keep=a&keep=b&projectSearch=CEP'
+    const centerFree = el => {
+      const r = el.getBoundingClientRect()
+      return el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2))
+    }
+    if (!await copy.evaluate(centerFree)) {
+      await page.keyboard.press('Tab')
+      await page.keyboard.press('Tab')
+      await expect(copy).toBeFocused()
+    }
+    // The notice can leave only a strip of the initial control exposed.
+    for (const control of [copy, link]) {
+      await expect(control).toBeVisible()
+      const point = await control.evaluate(el => {
+        const r = el.getBoundingClientRect()
+        for (const u of [0.5, 0.92]) {
+          for (const v of [0.5, 0.15, 0.08, 0.85]) {
+            const x = r.left + u * r.width
+            const y = r.top + v * r.height
+            if (el.contains(document.elementFromPoint(x, y))) return [x, y]
+          }
+        }
+        throw new Error('Controle encoberto')
+      })
+      await page.touchscreen.tap(...point)
+    }
+    await expect(link).toBeFocused()
+    await page.setViewportSize({ width: 601, height: 280 })
+    await expect.poll(() => link.evaluate(centerFree)).toBe(true)
+    expect(await link.evaluate(el => el.value.slice(el.selectionStart, el.selectionEnd))).toBe(url)
+    await page.keyboard.press('Shift+Tab')
+    await expect(copy).toBeFocused()
+    await expect.poll(() => copy.evaluate(centerFree)).toBe(true)
+    expect(await copy.evaluate(el => el.getBoundingClientRect().top >=
+      document.querySelector('header').getBoundingClientRect().bottom)).toBe(true)
+    await page.keyboard.press('Tab')
+    await expect(link).toBeFocused()
+    expect(await link.evaluate(el => el.value.slice(el.selectionStart, el.selectionEnd))).toBe(url)
+    expect(await page.evaluate(() => window.writes)).toEqual([url])
+  })
+}
