@@ -525,21 +525,30 @@ export default {
       else if (rect.left < banner.right && rect.bottom > banner.top - 8)
         window.scrollBy({ top: rect.bottom - banner.top + 8, behavior: 'instant' })
     },
-    startSearchLinkPress({ pointerId }) {
+    startSearchLinkPress({ pointerId, clientX, clientY }) {
+      const feedback = this.copyFeedback
+      feedback.dragged = false
       this.searchLinkPress?.abort()
       const press = new AbortController()
       this.searchLinkPress = press
       press.signal.onabort = () => { this.searchLinkPress = null }
       const options = { signal: press.signal, capture: true }
       const release = event => {
-        if (event.pointerId === pointerId) press.abort()
+        if (event.pointerId !== pointerId) return
+        // Ignore small click jitter, even when focusing has already selected a prefix.
+        const clickTolerance = 3
+        feedback.dragged = event.type === 'pointerup' &&
+          (Math.abs(event.clientX - clientX) > clickTolerance || Math.abs(event.clientY - clientY) > clickTolerance)
+        press.abort()
       }
       window.addEventListener('pointerup', release, options)
       window.addEventListener('pointercancel', release, options)
       window.addEventListener('blur', () => press.abort(), { signal: press.signal })
     },
-    selectSearchLink({ currentTarget: field, type }) {
-      field.select()
+    selectSearchLink({ currentTarget: field, type, pointerType }) {
+      // A click can follow mouseup even after the user selected part of the URL.
+      if (pointerType !== 'mouse' || !this.copyFeedback.dragged || field.selectionStart === field.selectionEnd)
+        field.select()
       this.searchLinkAnchor?.controller.abort()
       // A mouse press focuses the field before the selection gesture ends.
       if (type === 'focus' && this.searchLinkPress) return

@@ -486,6 +486,59 @@ for (const locale of ['pt', 'en']) {
 test.describe('seleção do endereço com mouse', () => {
   test.use({ hasTouch: false, isMobile: false })
 
+  for (const [dx, dy] of [[0, 0], [-1, 0], [1, 0], [0, -1], [0, 1]]) {
+    test(`primeiro clique seleciona o endereço inteiro com deslocamento de ${dx}, ${dy} px`, async ({ page, baseURL }) => {
+      const { copy, link } = await denySearchCopyByKeyboard(page, baseURL, 'pt', { width: 620, height: 320 })
+      await expect(copy).toBeFocused()
+      const { x, y, value } = await link.evaluate(el => {
+        const r = el.getBoundingClientRect()
+        return { x: r.left + r.width / 2, y: r.top + r.height / 2, value: el.value }
+      })
+      await page.mouse.move(x, y)
+      await page.mouse.down()
+      if (dx || dy) await page.mouse.move(x + dx, y + dy)
+      await page.mouse.up()
+      await expect(link).toBeFocused()
+      expect(await link.evaluate(el => [el.selectionStart, el.selectionEnd])).toEqual([0, value.length])
+      expect(await page.evaluate(() => window.writes)).toEqual([value])
+    })
+  }
+
+  for (const focused of [false, true]) {
+    test(`soltar o mouse preserva o trecho escolhido ${focused ? 'após Tab' : 'sem foco prévio'}`, async ({ page, baseURL }) => {
+      const { copy, link } = await denySearchCopyByKeyboard(page, baseURL, 'pt', { width: 620, height: 320 })
+      await expect(copy).toBeFocused()
+      if (focused) {
+        await page.keyboard.press('Tab')
+        await expect(link).toBeFocused()
+      }
+      const { x, y } = await link.evaluate((el, focused) => {
+        const r = el.getBoundingClientRect()
+        return { x: r.left + (focused ? 5 : r.width / 2), y: r.top + r.height / 2 }
+      }, focused)
+      const selection = () => link.evaluate(el => [
+        el.selectionStart, el.selectionEnd, el.value.slice(el.selectionStart, el.selectionEnd)
+      ])
+      const url = await link.inputValue()
+      if (focused) expect(await selection()).toEqual([0, url.length, url])
+      await page.mouse.move(x, y)
+      await page.mouse.down()
+      const step = focused ? 19 : 9
+      await page.mouse.move(x + step, y, { steps: 3 })
+      await page.mouse.move(x + 2 * step, y, { steps: 3 })
+      const chosen = await selection()
+      await page.mouse.up()
+      expect(chosen[2].length).toBeGreaterThan(0)
+      expect(chosen[2].length).toBeLessThan(url.length)
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+      expect(await selection()).toEqual(chosen)
+      await expect(link).toBeFocused()
+      await page.mouse.click(x, y)
+      expect(await selection()).toEqual([0, url.length, url])
+      expect(await page.evaluate(() => window.writes)).toEqual([url])
+    })
+  }
+
   test('reduzir a altura durante o arrasto mantém o endereço sob o ponteiro', async ({ page, baseURL }) => {
     const { copy, link } = await denySearchCopyByKeyboard(page, baseURL, 'pt', { width: 390, height: 844 })
     await expect(copy).toBeFocused()
