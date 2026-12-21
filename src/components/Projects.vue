@@ -236,6 +236,7 @@ const PROJECT_IDS = {
   'https://github.com/ovictoraurelio/apiObject': 'project-apiobject',
   'http://victoraurelio.com/cep': 'project-cep'
 }
+const hasCompactResult = () => window.matchMedia('(min-width: 560px) and (max-height: 360px)').matches
 const hasResultColumn = () => window.matchMedia('(min-width: 601px)').matches
 const PUBLIC_HOME = 'https://victoraurelio.com/'
 const publicProjectUrl = ({ pathname = '/', search = '', hash = '' }) => {
@@ -507,7 +508,9 @@ export default {
       const events = [
         'pointerdown', 'pointercancel', 'keydown', 'scroll', 'focusin', 'popstate', 'resize'
       ]
-      if (portraitSearch) events.push('wheel', 'touchmove')
+      // Compact results only change layout. A wheel event without scrolling still leaves room beside the notice.
+      if (portraitSearch || (feedback.projectId === 'search' && !hasCompactResult()))
+        events.push('wheel', 'touchmove')
       const initialScroll = window.scrollY
       let rotated = false
       const cancel = (event) => {
@@ -684,13 +687,26 @@ export default {
       feedback.position['--message-shift'] = end - message.bottom + 'px'
     },
     async showTouchResult(button, temporaryColumn = false, clicked = false) {
-      if (!window.matchMedia('(min-width: 560px) and (max-height: 360px)').matches) return
+      const compact = hasCompactResult()
+      if (!compact && (this.copyFeedback.status !== 'success' || document.activeElement !== button ||
+        window.innerWidth <= window.innerHeight)) return
       const area = this.$refs.searchFeedback
       const notice = document.querySelector('.cookie-consent-banner')
       const top = document.querySelector('header').getBoundingClientRect().bottom
       const banner = notice?.getBoundingClientRect()
       const bottom = banner?.top ?? window.innerHeight
       const bounds = area.getBoundingClientRect()
+      // Keep the confirmation on its own line, beside the notice and below Copy.
+      if (!compact) {
+        if (!banner) return
+        const range = document.createRange()
+        range.selectNodeContents(area.querySelector('.search-copy-status'))
+        const text = range.getBoundingClientRect()
+        if (text.bottom > banner.top && text.top < banner.bottom && text.left < banner.right &&
+          text.right > banner.left && bounds.right - text.width >= banner.right + 12)
+          this.copyFeedback.layout = { 'copy-at-end': true }
+        return
+      }
       // The selected field can come back from above the viewport on resize.
       if (!temporaryColumn && bounds.bottom <= bottom && !(clicked && banner && hasResultColumn())) return
 
@@ -921,6 +937,9 @@ export default {
   .project-search-controls [aria-busy='true']::before {
     animation: none;
   }
+}
+.copy-at-end .search-copy-status {
+  text-align: end;
 }
 .touch-flow .project-share {
   display: flex;

@@ -458,7 +458,92 @@ async function prepareSearchCopy(page, baseURL, locale, viewport, pending = fals
   return { copy, link }
 }
 
+for (const locale of ['pt', 'en']) {
+  for (const success of [false, true]) {
+    test(`roda horizontal sem deslocamento mantém a resposta compacta (${locale}, ${success ? 'sucesso' : 'recusa'})`, async ({ page, baseURL }) => {
+      const { copy, link } = await prepareSearchCopy(page, baseURL, locale, { width: 844, height: 320 }, true)
+      await page.keyboard.press('Tab')
+      await page.keyboard.press('Tab')
+      await page.keyboard.press('Enter')
+      await expect(copy).toHaveAttribute('aria-busy', 'true')
+      const [x, y, scroll] = await copy.evaluate(el => {
+        const r = el.getBoundingClientRect()
+        el.addEventListener('wheel', event => { window.copyWheel = event.deltaX }, { once: true })
+        return [r.left + r.width / 2, r.top + r.height / 2, window.scrollY]
+      })
+      await page.mouse.move(x, y)
+      await page.mouse.wheel(1, 0)
+      await page.waitForFunction(() => window.copyWheel === 1)
+      await page.evaluate(ok => ok ? window.succeed() : window.deny(), success)
+      const status = page.locator('.search-copy-status[role="status"][aria-atomic="true"]')
+      await expect(status).toBeVisible()
+      await expect(copy).toBeFocused()
+      expect(await status.evaluate(el => {
+        const range = document.createRange()
+        range.selectNodeContents(el)
+        const r = range.getBoundingClientRect()
+        return [0.05, 0.5, 0.95].every(x => [0.1, 0.5, 0.9].every(y =>
+          el.contains(document.elementFromPoint(r.left + x * r.width, r.top + y * r.height))))
+      })).toBe(true)
+      const url = 'https://victoraurelio.com/?keep=a&keep=b&projectSearch=CEP'
+      if (!success) {
+        const center = await link.evaluate(el => {
+          const r = el.getBoundingClientRect()
+          for (const x of [0.08, 0.5, 0.92]) for (const y of [0.08, 0.5, 0.92])
+            if (document.elementFromPoint(r.left + x * r.width, r.top + y * r.height) !== el)
+              throw new Error('Endereço encoberto')
+          return [r.left + r.width / 2, r.top + r.height / 2]
+        })
+        await page.mouse.click(...center)
+        await expect(link).toBeFocused()
+        expect(await link.evaluate(el => el.value.slice(el.selectionStart, el.selectionEnd))).toBe(url)
+      }
+      await expect(page.locator('.cookie-consent-banner')).toBeVisible()
+      expect(await page.evaluate(() => window.scrollY)).toBe(scroll)
+      expect(await page.evaluate(() => window.writes)).toEqual([url])
+    })
+  }
+}
+
 for (const touch of [false, true]) {
+  test.describe('confirmação em paisagem estável', () => {
+    test.use({ hasTouch: touch, isMobile: touch })
+    for (const locale of ['pt', 'en']) {
+      test(`sucesso ao lado do aviso (${locale}) por ${touch ? 'toque' : 'teclado'}`, async ({ page, baseURL }) => {
+        const { copy } = await prepareSearchCopy(page, baseURL, locale, { width: 844, height: 390 }, true)
+        if (touch) {
+          const [x, y] = await copy.evaluate(el => {
+            const r = el.getBoundingClientRect()
+            const x = r.left + r.width / 2
+            const y = r.top + r.height / 2
+            if (!el.contains(document.elementFromPoint(x, y))) throw new Error('Centro encoberto')
+            return [x, y]
+          })
+          await page.touchscreen.tap(x, y)
+        } else {
+          await page.keyboard.press('Tab')
+          await page.keyboard.press('Tab')
+          await page.keyboard.press('Enter')
+        }
+        await expect(copy).toHaveAttribute('aria-busy', 'true')
+        const y = await page.evaluate(() => window.scrollY)
+        await page.evaluate(() => window.succeed())
+        const status = page.locator('.search-copy-status[role="status"][aria-atomic="true"]')
+        await expect(status).toHaveText(locale === 'pt' ? 'Link copiado.' : 'Link copied.')
+        await expect(copy).toBeFocused()
+        await expect(page.locator('.cookie-consent-banner')).toBeVisible()
+        expect(await status.evaluate(el => {
+          const range = document.createRange()
+          range.selectNodeContents(el)
+          const r = range.getBoundingClientRect()
+          return [0.05, 0.5, 0.95].every(x => [0.1, 0.5, 0.9].every(y =>
+            el.contains(document.elementFromPoint(r.left + x * r.width, r.top + y * r.height))))
+        })).toBe(true)
+        expect(await page.evaluate(() => window.scrollY)).toBe(y)
+        expect(await page.evaluate(() => window.writes)).toEqual(['https://victoraurelio.com/?keep=a&keep=b&projectSearch=CEP'])
+      })
+    }
+  })
   test.describe('endereço manual em retrato', () => {
     test.use({ hasTouch: touch, isMobile: touch })
     for (const locale of ['pt', 'en']) {
