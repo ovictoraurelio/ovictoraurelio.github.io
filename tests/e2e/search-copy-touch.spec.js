@@ -1216,6 +1216,38 @@ test.describe('giro depois da recusa em retrato', () => {
     })
   }
 
+  for (const step of [0, -1, 1]) {
+    test(`altura intermediária após recusa e movimento de ${step} px`, async ({ page, baseURL }) => {
+      await page.addInitScript(delta => {
+        window.addEventListener('resize', () => {
+          if (innerWidth !== 390 || innerHeight !== 800) return
+          const start = scrollY
+          if (delta) window.scrollTo(0, start + delta)
+          window.positions = [start, scrollY]
+        }, true)
+      }, step)
+      const { copy, link } = await prepareSearchCopy(page, baseURL, 'pt', viewport, true)
+      await page.touchscreen.tap(...await center(copy))
+      await page.evaluate(() => window.deny())
+      await expect(link).toHaveValue(url)
+      await center(link)
+      const y = await page.evaluate(() => scrollY)
+      await page.setViewportSize({ width: 390, height: 800 })
+      await page.waitForFunction(() => window.positions)
+      expect(await page.evaluate(() => window.positions)).toEqual([y, y + step])
+      await page.setViewportSize({ width: 844, height: 390 })
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+      await expect(copy).toBeFocused()
+      if (step) expect(await page.evaluate(() => scrollY)).toBe(y + step)
+      else {
+        await center(page.locator('.search-copy-status'))
+        await page.touchscreen.tap(...await center(link))
+        expect(await link.evaluate(el => el.value.slice(el.selectionStart, el.selectionEnd))).toBe(url)
+      }
+      expect(await page.evaluate(() => window.writes)).toEqual([url])
+    })
+  }
+
   test('substitui a espera de giro sem acumular ouvintes', async ({ page, baseURL }) => {
     const { copy, link } = await prepareSearchCopy(page, baseURL, 'pt', viewport, true)
     const cdp = await page.context().newCDPSession(page)

@@ -515,6 +515,7 @@ export default {
         events.push('wheel', 'touchmove')
       let initialScroll = window.scrollY
       let rotated = false
+      let waitingWidth
       // Read the browser's anchored position immediately after Vue patches the result or its margin.
       // Rounding the section edge cannot distinguish anchoring from a later one-pixel scroll.
       let renderedScroll
@@ -538,6 +539,9 @@ export default {
             firstTurn(window.scrollY, document.documentElement.scrollHeight - window.innerHeight)
           return
         }
+        // A width change can re-anchor the page and mask a later scroll, even at the original offset.
+        if (event.type === 'resize' && waitingWidth === window.innerWidth &&
+          window.innerHeight > waitingWidth && window.scrollY === initialScroll) return
         // Shift+Tab can deliver its scroll event after the next activation.
         if (event.type === 'scroll' && window.scrollY === initialScroll) return
         if (portraitSearch && feedback.status === 'manual') return reveal.abort()
@@ -577,7 +581,13 @@ export default {
           window.addEventListener('hashchange', () => reveal.abort(), { signal })
           await new Promise(resolve => {
             signal.addEventListener('abort', resolve, { once: true })
-            window.addEventListener('resize', () => requestAnimationFrame(resolve), { once: true, signal })
+            waitingWidth = window.innerWidth
+            const turn = () => {
+              if (window.innerWidth <= window.innerHeight) return
+              window.removeEventListener('resize', turn)
+              requestAnimationFrame(resolve)
+            }
+            window.addEventListener('resize', turn, { signal })
           })
           if (!canReveal() || document.activeElement !== currentTarget || window.innerWidth <= window.innerHeight ||
             currentTarget.getBoundingClientRect().bottom >= 0) return
