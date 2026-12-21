@@ -462,8 +462,17 @@ export default {
       const notice = document.querySelector('.cookie-consent-banner')?.getBoundingClientRect()
       const bottom = notice && group.left < notice.right && group.right > notice.left
         ? notice.top : window.innerHeight
-      // Keep the current view if the address already has a reachable center.
       const address = field?.getBoundingClientRect()
+      // A portrait search can reflow entirely above the header on rotation.
+      if (address && window.innerWidth > window.innerHeight && address.bottom <= header.bottom) {
+        const beside = notice && address.left >= notice.right
+        const limit = beside ? window.innerHeight : bottom
+        const space = limit - header.bottom - (address.bottom - group.top)
+        if (space >= 1 && (!beside || group.height + 8 <= bottom - header.bottom))
+          window.scrollBy({ top: Math.round(group.top - header.bottom - Math.min(8, space / 2)), behavior: 'instant' })
+        return
+      }
+      // Keep the current view if the address already has a reachable center.
       if (address && address.top + address.height / 2 < bottom) return
       const end = address?.bottom ?? group.bottom
       if (end <= bottom) return
@@ -481,24 +490,31 @@ export default {
         return this.revealCopyResult(attempt, currentTarget, button => {
           const field = this.$refs.searchFeedback?.querySelector('input')
           if (field) this.showProjectResult(button, field)
-        })
+        }, true)
       }
       // Keyboard activation can reuse the layout that keeps the focused controls in place.
       if (pointerType !== 'touch' && (pointerType || !hasResultColumn())) return attempt
 
       return this.revealCopyResult(attempt, currentTarget, this.showTouchResult)
     },
-    async revealCopyResult(attempt, currentTarget, show) {
+    async revealCopyResult(attempt, currentTarget, show, portraitSearch = false) {
       const href = location.href
       // A later gesture takes precedence over revealing the clipboard result.
       const reveal = new AbortController()
-      this.copyFeedback.reveal = reveal
+      const feedback = this.copyFeedback
+      feedback.reveal = reveal
       const { signal } = reveal
       const events = [
         'pointerdown', 'pointercancel', 'keydown', 'scroll', 'focusin', 'popstate', 'resize'
       ]
+      if (portraitSearch) events.push('wheel', 'touchmove')
       const initialScroll = window.scrollY
+      let rotated = false
       const cancel = (event) => {
+        if (portraitSearch && event.type === 'resize' && window.innerWidth > window.innerHeight) {
+          rotated = true
+          return
+        }
         // Shift+Tab can deliver its scroll event after the next activation.
         if (event.type === 'scroll' && window.scrollY === initialScroll) return
         // Repeating the pending action does not change the user's intent.
@@ -511,11 +527,32 @@ export default {
         window.addEventListener(event, cancel, { signal })
       }
       try {
-        await attempt
+        const beforeResult = await attempt
         await this.$nextTick()
-        if (signal.aborted || location.href !== href || window.scrollY !== initialScroll) return
-        // A second contact can already be dragging before the first scroll event.
-        if (!this.copyFeedback.pressedWhilePending) show(currentTarget)
+        const canReveal = (position) => {
+          if (signal.aborted || location.href !== href || feedback !== this.copyFeedback ||
+            feedback.pressedWhilePending) return false
+          if (!rotated) return window.scrollY === initialScroll
+          if (!position) return false
+          // Native anchoring can move scrollY but keeps the content below the search in place.
+          return window.scrollY === position.scroll ||
+            Math.abs(this.$el.getBoundingClientRect().bottom - position.bottom) < 1
+        }
+        if ((rotated && beforeResult?.scroll !== initialScroll) || !canReveal(beforeResult)) return
+        // Reuse the compact margins so both focus rings fit between header and notice.
+        const notice = rotated && document.querySelector('.cookie-consent-banner')
+        if (notice && document.activeElement === currentTarget &&
+          currentTarget.getBoundingClientRect().bottom < 0) {
+          const bounds = this.$refs.searchFeedback.getBoundingClientRect()
+          const inset = notice.getBoundingClientRect().right + 12 - bounds.left
+          const beside = bounds.width - inset >= 120
+          const beforeLayout = this.searchPosition()
+          feedback.layout = { 'touch-tight': true, 'touch-flow': beside }
+          if (beside) feedback.position = { '--result-inset': inset + 'px' }
+          await this.$nextTick()
+          if (!canReveal(beforeLayout)) return
+        }
+        show(currentTarget)
       } finally {
         reveal.abort()
       }
@@ -712,6 +749,9 @@ export default {
         '--result-height': height + 'px'
       }
     },
+    searchPosition() {
+      return { scroll: window.scrollY, bottom: this.$el.getBoundingClientRect().bottom }
+    },
     async copyLink(url, projectId) {
       if (this.copyFeedback.status === 'pending') return
       const version = ++this.copyVersion
@@ -723,7 +763,12 @@ export default {
       } catch (_error) {
         status = 'manual'
       }
-      if (version === this.copyVersion) this.copyFeedback.status = status
+      if (version !== this.copyVersion) return
+      const beforeResult = projectId === 'search' && status === 'manual'
+        ? this.searchPosition()
+        : null
+      this.copyFeedback.status = status
+      return beforeResult
     },
     clearSearch() {
       this.searchQuery = ''
