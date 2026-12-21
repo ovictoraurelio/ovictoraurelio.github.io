@@ -82,7 +82,8 @@
               type="text"
               readonly
               :value="copyFeedback.url"
-              @focus="$event.target.select()"
+              @pointerdown="startSearchLinkPress"
+              @focus="selectSearchLink"
               @click="selectSearchLink"
               @blur="searchLinkAnchor?.controller.abort()" />
           </template>
@@ -262,6 +263,7 @@ export default {
     searchLimit: PROJECT_SEARCH_LIMIT,
     focusedCopy: null,
     searchLinkAnchor: null,
+    searchLinkPress: null,
     restoringSearch: false,
     copyFeedback: {},
     copyVersion: 0,
@@ -333,6 +335,7 @@ export default {
     window.addEventListener('popstate', this.restoreSearchHistory)
     window.addEventListener('resize', this.resizeTouchResult)
     this.removeSearchHook = this.$router.beforeEach(() => {
+      this.searchLinkPress?.abort()
       this.searchLinkAnchor?.controller.abort()
       const current =
         window.location.pathname + window.location.search + window.location.hash
@@ -364,6 +367,7 @@ export default {
     })
   },
   beforeUnmount() {
+    this.searchLinkPress?.abort()
     this.searchLinkAnchor?.controller.abort()
     this.copyFeedback.reveal?.abort()
     this.permalinkVersion += 1
@@ -521,11 +525,27 @@ export default {
       else if (rect.left < banner.right && rect.bottom > banner.top - 8)
         window.scrollBy({ top: rect.bottom - banner.top + 8, behavior: 'instant' })
     },
-    selectSearchLink({ currentTarget: field }) {
+    startSearchLinkPress({ pointerId }) {
+      this.searchLinkPress?.abort()
+      const press = new AbortController()
+      this.searchLinkPress = press
+      press.signal.onabort = () => { this.searchLinkPress = null }
+      const options = { signal: press.signal, capture: true }
+      const release = event => {
+        if (event.pointerId === pointerId) press.abort()
+      }
+      window.addEventListener('pointerup', release, options)
+      window.addEventListener('pointercancel', release, options)
+      window.addEventListener('blur', () => press.abort(), { signal: press.signal })
+    },
+    selectSearchLink({ currentTarget: field, type }) {
       field.select()
       this.searchLinkAnchor?.controller.abort()
+      // A mouse press focuses the field before the selection gesture ends.
+      if (type === 'focus' && this.searchLinkPress) return
       const controller = new AbortController()
-      this.searchLinkAnchor = { controller, field, y: window.scrollY, href: location.href }
+      // Tab starts a fresh selection without requesting the compact click layout.
+      this.searchLinkAnchor = { controller, field, y: window.scrollY, href: location.href, clicked: type === 'click' }
       controller.signal.onabort = () => { this.searchLinkAnchor = null }
       // A new gesture wins even before the browser emits its first scroll.
       const options = { signal: controller.signal, passive: true }
@@ -598,7 +618,7 @@ export default {
       const bottom = banner?.top ?? window.innerHeight
       const bounds = area.getBoundingClientRect()
       // The selected field can come back from above the viewport on resize.
-      if (!temporaryColumn && bounds.bottom <= bottom && !(this.searchLinkAnchor && banner && hasResultColumn())) return
+      if (!temporaryColumn && bounds.bottom <= bottom && !(this.searchLinkAnchor?.clicked && banner && hasResultColumn())) return
 
       // Use the free column beside the notice without moving the controls.
       if (hasResultColumn()) {

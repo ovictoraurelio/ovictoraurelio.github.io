@@ -417,7 +417,7 @@ for (const [locale, roundTrip] of [['pt', false], ['en', false], ['pt', true], [
       })).toBe(true)
     }
     await checkStart()
-    // Tab cancelled scroll tracking, but the notice still occupies the same space.
+    // The notice still occupies the same space after returning by Tab.
     await page.setViewportSize(roundTrip ? { width: 601, height: 281 } : { width: 602, height: 280 })
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
     await checkStart()
@@ -427,3 +427,92 @@ for (const [locale, roundTrip] of [['pt', false], ['en', false], ['pt', true], [
     expect(await page.evaluate(() => window.writes)).toEqual([url])
   })
 }
+
+async function denySearchCopyByKeyboard(page, baseURL, locale, viewport) {
+  await page.route('**/*', route => new URL(route.request().url()).origin === baseURL
+    ? route.continue() : route.abort())
+  await page.addInitScript(locale => {
+    localStorage.setItem('preferredLocale', locale)
+    window.writes = []
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: url => {
+        window.writes.push(url)
+        return Promise.reject(new DOMException('Denied', 'NotAllowedError'))
+      } }
+    })
+  }, locale)
+  await page.setViewportSize(viewport)
+  await page.goto('/?keep=a&keep=b')
+  await page.evaluate(() => document.fonts.ready)
+  const search = page.locator('#project-search')
+  for (let i = 0; i < 60 && !await search.evaluate(el => el === document.activeElement); i++)
+    await page.keyboard.press('Tab')
+  await expect(search).toBeFocused()
+  await page.keyboard.type('CEP')
+  const copy = page.locator('.project-search-controls button:last-child')
+  const link = page.locator('#project-search-link')
+  await page.keyboard.press('Tab')
+  await page.keyboard.press('Tab')
+  await expect(copy).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(link).toBeVisible()
+  return { copy, link }
+}
+
+for (const locale of ['pt', 'en']) {
+  test(`Tab de volta ao endereço mantém a leitura ao ampliar a janela (${locale})`, async ({ page, baseURL }) => {
+    const { copy, link } = await denySearchCopyByKeyboard(page, baseURL, locale, { width: 600, height: 280 })
+    await page.keyboard.press('Tab')
+    await expect(link).toBeFocused()
+    await page.keyboard.press('Shift+Tab')
+    await expect(copy).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(link).toBeFocused()
+    await page.setViewportSize({ width: 620, height: 320 })
+    await expect.poll(() => link.evaluate(el => {
+      const r = el.getBoundingClientRect()
+      const x = r.left + el.clientLeft + parseFloat(getComputedStyle(el).paddingLeft)
+      const y = r.top + r.height / 2
+      return [x + 1, x + 100, r.left + r.width / 2].every(px =>
+        [-5, 0, 5].every(dy => document.elementFromPoint(px, y + dy) === el))
+    })).toBe(true)
+    await expect(link).toBeFocused()
+    const url = 'https://victoraurelio.com/?keep=a&keep=b&projectSearch=CEP'
+    expect(await link.evaluate(el => el.value.slice(el.selectionStart, el.selectionEnd))).toBe(url)
+    expect(await page.evaluate(() => window.writes)).toEqual([url])
+  })
+}
+
+test.describe('seleção do endereço com mouse', () => {
+  test.use({ hasTouch: false, isMobile: false })
+
+  test('reduzir a altura durante o arrasto mantém o endereço sob o ponteiro', async ({ page, baseURL }) => {
+    const { copy, link } = await denySearchCopyByKeyboard(page, baseURL, 'pt', { width: 390, height: 844 })
+    await expect(copy).toBeFocused()
+    const { x, y } = await link.evaluate(el => {
+      const r = el.getBoundingClientRect()
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 }
+    })
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    try {
+      await page.mouse.move(x + 9, y, { steps: 3 })
+      await expect(link).toBeFocused()
+      const selection = el => el.selectionEnd - el.selectionStart
+      const length = await link.evaluate(selection)
+      expect(length).toBeGreaterThan(0)
+      expect(length).toBeLessThan(await link.evaluate(el => el.value.length))
+      // Keep the pointer in the gap below the notice, even if Tab positioned the field differently.
+      await page.setViewportSize({ width: 390, height: Math.ceil(y) + 5 })
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+      expect(await link.evaluate((el, { x, y }) =>
+        document.elementFromPoint(x + 9, y) === el, { x, y })).toBe(true)
+      expect(await link.evaluate(selection)).toBe(length)
+      await page.mouse.move(x + 18, y, { steps: 3 })
+      expect(await link.evaluate(selection)).toBeGreaterThan(length)
+      expect(await page.evaluate(() => window.writes)).toHaveLength(1)
+    } finally {
+      await page.mouse.up()
+    }
+  })
+})
