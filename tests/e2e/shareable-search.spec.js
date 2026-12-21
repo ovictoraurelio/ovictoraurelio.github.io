@@ -234,8 +234,8 @@ for (const locale of ['pt', 'en']) {
         const copy = page.getByRole('button', { name: labels[locale].copy, exact: true })
         const link = 'https://victoraurelio.com/?projectSearch=MATLAB#projects'
         const error = locale === 'pt'
-          ? 'Não foi possível copiar. Selecione o link abaixo e copie manualmente.'
-          : 'Could not copy. Select the link below and copy it manually.'
+          ? 'Não foi possível copiar. Selecione o link e copie manualmente.'
+          : 'Could not copy. Select the link and copy it manually.'
         await copy.focus()
         await page.keyboard.press('Enter')
         await expect(copy).toBeDisabled()
