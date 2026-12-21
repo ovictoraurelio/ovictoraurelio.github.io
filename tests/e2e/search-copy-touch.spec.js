@@ -428,7 +428,7 @@ for (const [locale, roundTrip] of [['pt', false], ['en', false], ['pt', true], [
   })
 }
 
-async function denySearchCopyByKeyboard(page, baseURL, locale, viewport) {
+async function prepareSearchCopy(page, baseURL, locale, viewport) {
   await page.route('**/*', route => new URL(route.request().url()).origin === baseURL
     ? route.continue() : route.abort())
   await page.addInitScript(locale => {
@@ -451,6 +451,53 @@ async function denySearchCopyByKeyboard(page, baseURL, locale, viewport) {
   await page.keyboard.type('CEP')
   const copy = page.locator('.project-search-controls button:last-child')
   const link = page.locator('#project-search-link')
+  return { copy, link }
+}
+
+for (const touch of [false, true]) {
+  test.describe('endereço manual em retrato', () => {
+    test.use({ hasTouch: touch, isMobile: touch })
+    for (const notice of [true, false]) {
+      test(`recusa em inglês por ${touch ? 'toque' : 'teclado'} ${notice ? 'com' : 'sem'} aviso`, async ({ page, baseURL }) => {
+        if (!notice) await page.addInitScript(() => sessionStorage.setItem('cookieNoticeDismissed', 'true'))
+        const { copy, link } = await prepareSearchCopy(page, baseURL, 'en', { width: 390, height: 844 })
+        const center = control => control.evaluate(el => {
+          const r = el.getBoundingClientRect()
+          const x = r.left + r.width / 2
+          const y = r.top + r.height / 2
+          if (!el.contains(document.elementFromPoint(x, y))) throw new Error('Centro encoberto')
+          return [x, y]
+        })
+        if (touch) await page.touchscreen.tap(...await center(copy))
+        else {
+          await page.keyboard.press('Tab')
+          await page.keyboard.press('Tab')
+          await expect(copy).toBeFocused()
+          await page.keyboard.press('Enter')
+        }
+        await expect(link).toBeVisible()
+        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+        await expect(copy).toBeFocused()
+        await expect(page.locator('.cookie-consent-banner')).toHaveCount(notice ? 1 : 0)
+        expect(await link.evaluate(el => {
+          const r = el.getBoundingClientRect()
+          const bottom = document.querySelector('.cookie-consent-banner')?.getBoundingClientRect().top ?? innerHeight
+          return r.top >= document.querySelector('header').getBoundingClientRect().bottom && r.bottom <= bottom
+        })).toBe(true)
+        if (touch) await page.touchscreen.tap(...await center(link))
+        else await page.mouse.click(...await center(link))
+        await expect(link).toBeFocused()
+        const url = 'https://victoraurelio.com/?keep=a&keep=b&projectSearch=CEP'
+        expect(await link.evaluate(el => el.value.slice(el.selectionStart, el.selectionEnd))).toBe(url)
+        expect(await page.evaluate(() => window.writes)).toEqual([url])
+        await expect(page.locator('.cookie-consent-banner')).toHaveCount(notice ? 1 : 0)
+      })
+    }
+  })
+}
+
+async function denySearchCopyByKeyboard(page, baseURL, locale, viewport) {
+  const { copy, link } = await prepareSearchCopy(page, baseURL, locale, viewport)
   await page.keyboard.press('Tab')
   await page.keyboard.press('Tab')
   await expect(copy).toBeFocused()

@@ -455,16 +455,20 @@ export default {
       if (pointerType !== 'touch') return attempt
       return this.revealCopyResult(attempt, currentTarget, this.showProjectResult)
     },
-    showProjectResult(button) {
+    showProjectResult(button, field) {
       if (document.activeElement !== button) return
       const group = button.parentElement.getBoundingClientRect()
       const header = document.querySelector('header').getBoundingClientRect()
       const notice = document.querySelector('.cookie-consent-banner')?.getBoundingClientRect()
       const bottom = notice && group.left < notice.right && group.right > notice.left
         ? notice.top : window.innerHeight
-      if (group.bottom <= bottom) return
+      // Keep the current view if the address already has a reachable center.
+      const address = field?.getBoundingClientRect()
+      if (address && address.top + address.height / 2 < bottom) return
+      const end = address?.bottom ?? group.bottom
+      if (end <= bottom) return
       // Keep the action and its entire result together, or leave scrolling to the reader.
-      const delta = Math.ceil(group.bottom + 8 - bottom)
+      const delta = Math.ceil(end + 8 - bottom)
       if (group.top - delta >= header.bottom + 8)
         window.scrollBy({ top: delta, behavior: 'instant' })
     },
@@ -473,6 +477,12 @@ export default {
       this.syncSearchUrl()
       const url = new URL(window.location.href)
       const attempt = this.copyLink(publicProjectUrl(url), 'search')
+      if (window.matchMedia('(max-width: 600px) and (orientation: portrait)').matches) {
+        return this.revealCopyResult(attempt, currentTarget, button => {
+          const field = this.$refs.searchFeedback?.querySelector('input')
+          if (field) this.showProjectResult(button, field)
+        })
+      }
       // Keyboard activation can reuse the layout that keeps the focused controls in place.
       if (pointerType !== 'touch' && (pointerType || !hasResultColumn())) return attempt
 
