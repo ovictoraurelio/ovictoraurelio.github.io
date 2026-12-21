@@ -538,12 +538,20 @@ export default {
     async resizeTouchResult() {
       const feedback = this.copyFeedback
       const anchor = this.searchLinkAnchor
-      if (feedback.compact) {
+      // Leaving the link cancels scroll tracking, not its need for space.
+      const field = this.$refs.searchFeedback?.querySelector('input')
+      const banner = field && !feedback.compact && hasResultColumn() &&
+        document.querySelector('.cookie-consent-banner')
+      const needsColumn = banner && banner.getBoundingClientRect().top -
+        document.querySelector('header').getBoundingClientRect().bottom < field.offsetHeight
+      if (feedback.compact || needsColumn || feedback.layout) {
         feedback.layout = null
         await this.$nextTick()
         if (feedback !== this.copyFeedback || !this.$refs.copySearch) return
-        await this.showTouchResult(this.$refs.copySearch)
-        await this.$nextTick()
+        if (feedback.compact || needsColumn) {
+          await this.showTouchResult(this.$refs.copySearch, needsColumn)
+          await this.$nextTick()
+        }
       }
       // Reflow can change scrollY between resize events without a new gesture.
       if (!anchor || anchor.controller.signal.aborted || anchor.href !== location.href ||
@@ -581,7 +589,7 @@ export default {
       }
       feedback.position['--message-shift'] = end - message.bottom + 'px'
     },
-    async showTouchResult(button) {
+    async showTouchResult(button, temporaryColumn = false) {
       if (!window.matchMedia('(min-width: 560px) and (max-height: 360px)').matches) return
       const area = this.$refs.searchFeedback
       const notice = document.querySelector('.cookie-consent-banner')
@@ -590,14 +598,15 @@ export default {
       const bottom = banner?.top ?? window.innerHeight
       const bounds = area.getBoundingClientRect()
       // The selected field can come back from above the viewport on resize.
-      if (bounds.bottom <= bottom && !(this.searchLinkAnchor && banner && hasResultColumn())) return
+      if (!temporaryColumn && bounds.bottom <= bottom && !(this.searchLinkAnchor && banner && hasResultColumn())) return
 
       // Use the free column beside the notice without moving the controls.
       if (hasResultColumn()) {
         const side = banner ? Math.max(0, banner.right + 12 - bounds.left) : 0
         // If the field cannot fit beside the notice, use the space above it.
         const inset = bounds.width - side >= 120 ? side : 0
-        this.copyFeedback.compact = true
+        // A column used only during resize must not replace the original layout.
+        if (!temporaryColumn) this.copyFeedback.compact = true
         this.copyFeedback.layout = { 'touch-flow': true, 'touch-tight': !!banner && !inset }
         this.copyFeedback.position = { '--result-inset': inset + 'px' }
         if (inset) return

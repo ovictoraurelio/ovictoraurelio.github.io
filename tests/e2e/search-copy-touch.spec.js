@@ -330,8 +330,8 @@ for (const [width, steps] of [[390, []], [844, []], [390, [390, 680]]]) {
   })
 }
 
-for (const locale of ['pt', 'en']) {
-  test(`Shift+Tab revela Copiar após redimensionar o endereço selecionado (${locale})`, async ({ page, baseURL }) => {
+for (const [locale, roundTrip] of [['pt', false], ['en', false], ['pt', true], ['en', true]]) {
+  test(`Shift+Tab revela Copiar após redimensionar o endereço selecionado (${locale}${roundTrip ? ' via janela maior' : ''})`, async ({ page, baseURL }) => {
     await page.route('**/*', route => new URL(route.request().url()).origin === baseURL
       ? route.continue() : route.abort())
     await page.addInitScript(locale => {
@@ -381,9 +381,21 @@ for (const locale of ['pt', 'en']) {
       await page.touchscreen.tap(...point)
     }
     await expect(link).toBeFocused()
+    const fits = el => el.scrollWidth <= el.clientWidth && el.scrollLeft === 0
+    const initiallyFits = await link.evaluate(fits)
     await page.setViewportSize({ width: 601, height: 280 })
     await expect.poll(() => link.evaluate(centerFree)).toBe(true)
     expect(await link.evaluate(el => el.value.slice(el.selectionStart, el.selectionEnd))).toBe(url)
+    if (roundTrip) {
+      await page.setViewportSize({ width: 620, height: 320 })
+      await expect.poll(() => link.evaluate(centerFree)).toBe(true)
+      // A link that originally fit should regain its full text when space returns.
+      if (initiallyFits) await expect.poll(() => link.evaluate(fits)).toBe(true)
+      await expect(link).toBeFocused()
+      expect(await link.evaluate(el => el.value.slice(el.selectionStart, el.selectionEnd))).toBe(url)
+      await page.setViewportSize({ width: 601, height: 280 })
+      await expect.poll(() => link.evaluate(centerFree)).toBe(true)
+    }
     await page.keyboard.press('Shift+Tab')
     await expect(copy).toBeFocused()
     await expect.poll(() => copy.evaluate(centerFree)).toBe(true)
@@ -391,6 +403,26 @@ for (const locale of ['pt', 'en']) {
       document.querySelector('header').getBoundingClientRect().bottom)).toBe(true)
     await page.keyboard.press('Tab')
     await expect(link).toBeFocused()
+    expect(await link.evaluate(el => el.value.slice(el.selectionStart, el.selectionEnd))).toBe(url)
+    // A full selection can still sit behind the notice. Check the start of the URL too.
+    const checkStart = async () => {
+      await expect(link).toBeFocused()
+      expect(await link.evaluate(centerFree)).toBe(true)
+      expect(await link.evaluate(el => {
+        const r = el.getBoundingClientRect()
+        const x = r.left + el.clientLeft + parseFloat(getComputedStyle(el).paddingLeft)
+        const y = r.top + r.height / 2
+        return el.scrollLeft === 0 && [1, 50, 100].every(dx =>
+          [-5, 0, 5].every(dy => document.elementFromPoint(x + dx, y + dy) === el))
+      })).toBe(true)
+    }
+    await checkStart()
+    // Tab cancelled scroll tracking, but the notice still occupies the same space.
+    await page.setViewportSize(roundTrip ? { width: 601, height: 281 } : { width: 602, height: 280 })
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+    await checkStart()
+    for (let i = 0; i < 6; i++) await page.keyboard.press('ArrowRight')
+    await expect.poll(() => link.evaluate(el => el.scrollLeft + el.clientWidth >= el.scrollWidth - 1)).toBe(true)
     expect(await link.evaluate(el => el.value.slice(el.selectionStart, el.selectionEnd))).toBe(url)
     expect(await page.evaluate(() => window.writes)).toEqual([url])
   })
