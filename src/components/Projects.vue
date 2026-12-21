@@ -511,11 +511,30 @@ export default {
       // Compact results only change layout. A wheel event without scrolling still leaves room beside the notice.
       if (portraitSearch || (feedback.projectId === 'search' && !hasCompactResult()))
         events.push('wheel', 'touchmove')
-      const initialScroll = window.scrollY
+      let initialScroll = window.scrollY
       let rotated = false
+      let clamped = false
+      // Read the browser's anchored position immediately after Vue patches the result or its margin.
+      // Rounding the section edge cannot distinguish anchoring from a later one-pixel scroll.
+      let renderedScroll
+      if (portraitSearch) {
+        const stopTracking = this.$watch(
+          () => [feedback.status, feedback.layout],
+          () => { renderedScroll = window.scrollY },
+          { flush: 'post' }
+        )
+        signal.addEventListener('abort', stopTracking, { once: true })
+      }
+      const firstTurn = (scroll, limit) => {
+        // Only accept the browser's clamp when the original position no longer exists.
+        clamped = document.activeElement === currentTarget && initialScroll > limit && scroll === limit
+        if (clamped) initialScroll = limit
+        rotated = true
+      }
       const cancel = (event) => {
         if (portraitSearch && event.type === 'resize' && window.innerWidth > window.innerHeight) {
-          rotated = true
+          if (!rotated && feedback.status === 'pending')
+            firstTurn(window.scrollY, document.documentElement.scrollHeight - window.innerHeight)
           return
         }
         // Shift+Tab can deliver its scroll event after the next activation.
@@ -531,12 +550,16 @@ export default {
       }
       try {
         const beforeResult = await attempt
+        // Viewport metrics can change before resize. Use the limit before the result grew the page.
+        const earlyTurn = portraitSearch && !rotated && beforeResult?.landscapeLimit != null
+        if (earlyTurn) firstTurn(beforeResult.scroll, beforeResult.landscapeLimit)
         await this.$nextTick()
         const canReveal = (position) => {
           if (signal.aborted || location.href !== href || feedback !== this.copyFeedback ||
             feedback.pressedWhilePending) return false
           if (!rotated) return window.scrollY === initialScroll
           if (!position) return false
+          if (clamped && window.scrollY !== renderedScroll) return false
           // Native anchoring can move scrollY but keeps the content below the search in place.
           return window.scrollY === position.scroll ||
             Math.abs(this.$el.getBoundingClientRect().bottom - position.bottom) < 1
@@ -550,10 +573,12 @@ export default {
           const inset = notice.getBoundingClientRect().right + 12 - bounds.left
           const beside = bounds.width - inset >= 120
           const beforeLayout = this.searchPosition()
+          if (earlyTurn) feedback.turnSize = [window.innerWidth, window.innerHeight]
           feedback.layout = { 'touch-tight': true, 'touch-flow': beside }
           if (beside) feedback.position = { '--result-inset': inset + 'px' }
           await this.$nextTick()
-          if (!canReveal(beforeLayout)) return
+          // Two subpixel anchoring adjustments must not hide a whole pixel of movement.
+          if (!canReveal(beforeLayout) || (earlyTurn && !canReveal(beforeResult))) return
         }
         if (rotated && feedback.status === 'success') {
           const message = this.$refs.searchFeedback.querySelector('.search-copy-status')
@@ -634,6 +659,12 @@ export default {
         return
       }
       const feedback = this.copyFeedback
+      // A reply during resize may already have laid out the result for this viewport.
+      if (!layoutOnly && feedback.turnSize) {
+        const [width, height] = feedback.turnSize
+        feedback.turnSize = null
+        if (window.innerWidth === width && window.innerHeight === height) return
+      }
       const anchor = layoutOnly ? null : this.searchLinkAnchor
       // Leaving the link cancels scroll tracking, not its need for space.
       const field = this.$refs.searchFeedback?.querySelector('input')
@@ -808,6 +839,8 @@ export default {
       const beforeResult = projectId === 'search'
         ? this.searchPosition()
         : null
+      if (beforeResult && window.innerWidth > window.innerHeight)
+        beforeResult.landscapeLimit = document.documentElement.scrollHeight - window.innerHeight
       this.copyFeedback.status = status
       return beforeResult
     },

@@ -954,3 +954,166 @@ test.describe('endereço em paisagem com pouca altura livre', () => {
     expect(await page.evaluate(() => window.writes)).toEqual([url])
   })
 })
+
+test.describe('giro que limita a rolagem da busca', () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
+
+  for (const timing of ['antes do tratador', 'após estabilizar', 'após sair e voltar ao limite', 'durante o ajuste da margem']) {
+    for (const success of [false, true]) {
+      test(`${success ? 'sucesso' : 'recusa'} ${timing}`, async ({ page, baseURL }) => {
+        const duringLayout = timing === 'durante o ajuste da margem'
+        const early = timing === 'antes do tratador' || duringLayout
+        const moved = timing === 'após sair e voltar ao limite'
+        await page.addInitScript(({ early, success }) => {
+          window.turned = new Promise(resolve => {
+            addEventListener('resize', () => {
+              if (innerWidth <= innerHeight || !window.writes?.length) return
+              const limit = document.documentElement.scrollHeight - innerHeight
+              resolve([scrollY, limit])
+              if (early) (success ? window.succeed : window.deny)()
+            }, true)
+          })
+        }, { early, success })
+        const { copy, link } = await prepareSearchCopy(page, baseURL, 'pt', { width: 390, height: 844 }, true)
+        const wheel = async dy => {
+          await page.evaluate(() => {
+            const start = scrollY
+            window.scrolled = new Promise(resolve => {
+              const moved = () => {
+                if (scrollY === start) return
+                removeEventListener('scroll', moved)
+                resolve(scrollY)
+              }
+              addEventListener('scroll', moved)
+            })
+          })
+          await page.mouse.wheel(0, dy)
+          return page.evaluate(() => window.scrolled)
+        }
+        // Scroll before activating Copy so the portrait position cannot survive the turn.
+        const start = await wheel(129)
+        await page.keyboard.press('Tab')
+        await page.keyboard.press('Tab')
+        await expect(copy).toBeFocused()
+        await page.keyboard.press('Enter')
+        await expect(copy).toHaveAttribute('aria-busy', 'true')
+        expect(await page.evaluate(() => scrollY)).toBe(start)
+        if (duringLayout) await page.evaluate(() => {
+          const search = document.querySelector('.project-search')
+          const observer = new MutationObserver(() => {
+            if (!search.classList.contains('touch-tight')) return
+            observer.disconnect()
+            window.scrollTo(0, scrollY - 1)
+            window.interruptedAt = scrollY
+          })
+          observer.observe(search, { attributes: true, attributeFilter: ['class'] })
+        })
+        await page.setViewportSize({ width: 1094, height: 390 })
+        const [turned, limit] = await page.evaluate(() => window.turned)
+        expect(limit).toBeLessThan(start)
+        expect(turned).toBe(limit)
+        const frames = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+        await frames()
+        if (moved) {
+          expect(await wheel(-1)).toBe(limit - 1)
+          expect(await wheel(1)).toBe(limit)
+        }
+        const bottom = () => page.locator('#projects').evaluate(el => el.getBoundingClientRect().bottom)
+        const before = await bottom()
+        if (!early) await page.evaluate(ok => (ok ? window.succeed : window.deny)(), success)
+        const status = page.locator('.search-copy-status[role="status"]')
+        await expect(status).toHaveText(success ? 'Link copiado.' : 'Não foi possível copiar. Selecione o link e copie manualmente.')
+        await frames()
+        await expect(copy).toBeFocused()
+        await expect(page.locator('.cookie-consent-banner')).toBeVisible()
+        const url = 'https://victoraurelio.com/?keep=a&keep=b&projectSearch=CEP'
+        expect(await page.evaluate(() => window.writes)).toEqual([url])
+        if (duringLayout) {
+          const [y, interrupted] = await page.evaluate(() => [scrollY, window.interruptedAt])
+          expect(y).toBe(interrupted)
+          return
+        }
+        if (moved) {
+          expect(Math.abs(await bottom() - before)).toBeLessThan(1)
+          return
+        }
+        expect(await status.evaluate(el => {
+          const range = document.createRange()
+          range.selectNodeContents(el)
+          return [...range.getClientRects()].every(r => [0.05, 0.5, 0.95].every(x =>
+            el.contains(document.elementFromPoint(r.left + x * r.width, r.top + r.height / 2))))
+        })).toBe(true)
+        if (!success) {
+          const center = await link.evaluate(el => {
+            const r = el.getBoundingClientRect()
+            const x = r.left + r.width / 2
+            const y = r.top + r.height / 2
+            if (document.elementFromPoint(x, y) !== el) throw new Error('Centro encoberto')
+            return [x, y]
+          })
+          await page.touchscreen.tap(...center)
+          expect(await link.evaluate(el => el.value.slice(el.selectionStart, el.selectionEnd))).toBe(url)
+        }
+      })
+    }
+  }
+})
+
+test.describe('prioridade da posição após o giro', () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
+
+  for (const [locale, width, center, step] of [
+    ['en', 1094, 94, 0], ['en', 1094, 94, 1],
+    ['pt', 1100, 355, 0], ['pt', 1100, 355, -1]
+  ]) {
+    const language = locale === 'en' ? 'inglês' : 'português'
+    const movement = step > 0 ? 'avanço até o limite' : step < 0 ? 'recuo do limite' : 'ancoragem nativa'
+    test(`recusa em ${language} com ${movement} na inserção`, async ({ page, baseURL }) => {
+      await page.addInitScript(() => sessionStorage.setItem('cookieNoticeDismissed', 'true'))
+      const { copy, link } = await prepareSearchCopy(page, baseURL, locale, { width: 390, height: 844 }, true)
+      await page.keyboard.press('Tab')
+      await page.keyboard.press('Tab')
+      await expect(copy).toBeFocused()
+      const start = await page.evaluate(() => scrollY)
+      // Keep the same visible starting point even if focus scrolled the page differently.
+      const box = await copy.boundingBox()
+      await page.mouse.wheel(0, Math.round(box.y + box.height / 2 - center))
+      await page.waitForFunction(y => scrollY > y, start)
+      const portrait = await page.evaluate(() => scrollY)
+      await page.keyboard.press('Enter')
+      await expect(copy).toHaveAttribute('aria-busy', 'true')
+      await page.setViewportSize({ width, height: 390 })
+      const frames = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+      await frames()
+      const [y, limit] = await page.evaluate(() => [scrollY, document.documentElement.scrollHeight - innerHeight])
+      expect(limit).toBeLessThan(portrait)
+      expect(y).toBe(limit)
+      const [inserted, end, last] = await page.evaluate(move => new Promise(resolve => {
+        const root = document.querySelector('.project-search')
+        const observer = new MutationObserver(() => {
+          if (!root.querySelector('.search-copy-status')) return
+          observer.disconnect()
+          const before = scrollY
+          const max = document.documentElement.scrollHeight - innerHeight
+          if (move) window.scrollTo(0, before + move)
+          resolve([before, max, scrollY])
+        })
+        observer.observe(root, { childList: true, subtree: true })
+        window.deny()
+      }), step)
+      await frames()
+      await expect(copy).toBeFocused()
+      expect(await page.evaluate(() => window.writes)).toEqual(['https://victoraurelio.com/?keep=a&keep=b&projectSearch=CEP'])
+      if (step) {
+        expect(last).toBe(inserted + step)
+        expect(step > 0 ? last : inserted).toBe(end)
+        expect(await page.evaluate(() => scrollY)).toBe(last)
+      } else {
+        expect(await link.evaluate(el => {
+          const r = el.getBoundingClientRect()
+          return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === el
+        })).toBe(true)
+      }
+    })
+  }
+})
