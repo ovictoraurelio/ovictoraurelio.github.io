@@ -509,8 +509,8 @@ for (const touch of [false, true]) {
   test.describe('confirmação em paisagem estável', () => {
     test.use({ hasTouch: touch, isMobile: touch })
     for (const locale of ['pt', 'en']) {
-      test(`recusa em paisagem permite selecionar pelo centro (${locale}) por ${touch ? 'toque' : 'teclado'}`, async ({ page, baseURL }) => {
-        const { copy, link } = await prepareSearchCopy(page, baseURL, locale, { width: 844, height: 390 }, true)
+      const checkManualLink = async (page, baseURL, viewport) => {
+        const { copy, link } = await prepareSearchCopy(page, baseURL, locale, viewport, true)
         const activate = async target => {
           const center = await target.evaluate(el => {
             const r = el.getBoundingClientRect()
@@ -542,12 +542,34 @@ for (const touch of [false, true]) {
           return [0.05, 0.5, 0.95].every(x => [0.1, 0.5, 0.9].every(y =>
             el.contains(document.elementFromPoint(r.left + x * r.width, r.top + y * r.height))))
         })).toBe(true)
+        expect(await link.evaluate(el => {
+          const r = el.getBoundingClientRect()
+          return r.height >= 44 && [r.left + 10, r.left + r.width / 2, r.right - 10].every(x =>
+            [r.top + 1, r.bottom - 1].every(y => document.elementFromPoint(x, y) === el))
+        })).toBe(true)
+        if (!touch) {
+          const ringBottom = await copy.evaluate(button => {
+            const style = getComputedStyle(button)
+            if (!button.matches(':focus-visible') || style.outlineStyle === 'none' || parseFloat(style.outlineWidth) < 2)
+              throw new Error('Contorno de foco ausente')
+            return button.getBoundingClientRect().bottom + parseFloat(style.outlineOffset) + parseFloat(style.outlineWidth)
+          })
+          expect(ringBottom).toBeLessThanOrEqual(await link.evaluate(el => el.getBoundingClientRect().top))
+        }
         await activate(link)
         await expect(link).toBeFocused()
         expect(await link.evaluate(el => el.value.slice(el.selectionStart, el.selectionEnd))).toBe(url)
         await expect(page.locator('.cookie-consent-banner')).toBeVisible()
         expect(await page.evaluate(() => window.scrollY)).toBe(scroll)
         expect(await page.evaluate(() => window.writes)).toEqual([url])
+      }
+
+      test(`recusa em paisagem permite selecionar pelo centro (${locale}) por ${touch ? 'toque' : 'teclado'}`, async ({ page, baseURL }) => {
+        await checkManualLink(page, baseURL, { width: 844, height: 390 })
+      })
+
+      test(`recusa com lateral menor que a instrução (${locale}) por ${touch ? 'toque' : 'teclado'}`, async ({ page, baseURL }) => {
+        await checkManualLink(page, baseURL, { width: locale === 'pt' ? 806 : 741, height: 540 })
       })
 
       test(`sucesso ao lado do aviso (${locale}) por ${touch ? 'toque' : 'teclado'}`, async ({ page, baseURL }) => {

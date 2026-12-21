@@ -696,6 +696,7 @@ export default {
       const bottom = banner?.top ?? window.innerHeight
       const bounds = area.getBoundingClientRect()
       let shortLink = false
+      let columnMinimum = 120
       // Keep the confirmation on its own line, beside the notice and below Copy.
       if (!compact) {
         if (!banner) return
@@ -717,12 +718,14 @@ export default {
         if (!covered && !(x >= banner.left && x <= banner.right && y >= banner.top && y <= banner.bottom)) return
         if (!hasResultColumn() || bounds.top < top) return
         // A static edit can leave just enough room for a 44px target above a wide notice.
-        if (sideWidth < 120) {
+        // The side column must fit both the link and the full instruction.
+        columnMinimum = Math.max(columnMinimum, text.width)
+        if (sideWidth < columnMinimum) {
           const space = bottom - button.parentElement.getBoundingClientRect().bottom
           if (bounds.width < text.width + 8 + 120 || space < 46) return
           shortLink = space < field.height + 8 && y < window.innerHeight
           if (!shortLink && space < field.height + 8) return
-        } else if (sideWidth < text.width) return
+        }
         if (!shortLink && bounds.bottom > window.innerHeight) return
       }
       // The selected field can come back from above the viewport on resize.
@@ -732,7 +735,7 @@ export default {
       if (hasResultColumn()) {
         const side = banner ? Math.max(0, banner.right + 12 - bounds.left) : 0
         // If the field cannot fit beside the notice, use the space above it.
-        const inset = bounds.width - side >= 120 ? side : 0
+        const inset = bounds.width - side >= columnMinimum ? side : 0
         // A column used only during resize must not replace the original layout.
         if (compact && !temporaryColumn) this.copyFeedback.compact = true
         this.copyFeedback.layout = { 'touch-flow': true, 'touch-tight': !!banner && !inset, 'short-link': shortLink }
@@ -973,6 +976,10 @@ export default {
   translate: 0 var(--message-shift, 0);
   margin: 0;
   line-height: 16px;
+}
+/* Keep the focus ring inside Copy when the short link sits just below it. */
+.short-link .project-search-controls button:last-child:focus-visible {
+  outline-offset: -3px;
 }
 .touch-flow.short-link #project-search-link {
   min-height: 44px;
