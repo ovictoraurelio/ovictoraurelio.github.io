@@ -1164,3 +1164,83 @@ test.describe('posição após giro sem limitação da página', () => {
     })
   }
 })
+
+test.describe('giro depois da recusa em retrato', () => {
+  const viewport = { width: 390, height: 844 }
+  const url = 'https://victoraurelio.com/?keep=a&keep=b&projectSearch=CEP'
+  const center = control => control.evaluate(el => {
+    const r = el.getBoundingClientRect()
+    const x = r.left + r.width / 2
+    const y = r.top + r.height / 2
+    if (!el.contains(document.elementFromPoint(x, y))) throw new Error('Centro encoberto')
+    return [x, y]
+  })
+
+  for (const [locale, width, touch, adjust] of [['pt', 844, true, false], ['en', 1094, false, false], ['pt', 1094, false, true]]) {
+    test(`mantém a cópia manual acessível (${locale}, ${width})`, async ({ page, baseURL }) => {
+      const { copy, link } = await prepareSearchCopy(page, baseURL, locale, viewport, true)
+      if (touch) await page.touchscreen.tap(...await center(copy))
+      else {
+        await page.keyboard.press('Tab')
+        await page.keyboard.press('Tab')
+        await expect(copy).toBeFocused()
+        if (adjust) {
+          // Leave room for Copy, but require a portrait scroll to expose the address.
+          const y = await page.evaluate(() => scrollY)
+          await page.mouse.wheel(0, -80)
+          await page.waitForFunction(start => scrollY < start, y)
+        }
+        await page.keyboard.press('Enter')
+      }
+      const before = await page.evaluate(() => scrollY)
+      await page.evaluate(() => window.deny())
+      await expect(link).toHaveValue(url)
+      await center(link)
+      if (adjust) expect(await page.evaluate(() => scrollY)).toBeGreaterThan(before)
+      const source = page.url()
+      await page.setViewportSize({ width, height: 390 })
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+      await expect(copy).toBeFocused()
+      expect(await page.locator('.search-copy-status').evaluate(el => {
+        const range = document.createRange()
+        range.selectNodeContents(el)
+        return [...range.getClientRects()].every(r => [0.05, 0.5, 0.95].every(x =>
+          el.contains(document.elementFromPoint(r.left + x * r.width, r.top + r.height / 2))))
+      })).toBe(true)
+      if (touch) await page.touchscreen.tap(...await center(link))
+      else await page.mouse.click(...await center(link))
+      expect(await link.evaluate(el => el.value.slice(el.selectionStart, el.selectionEnd))).toBe(url)
+      expect(await page.evaluate(() => window.writes)).toEqual([url])
+      await expect(page.locator('.cookie-consent-banner')).toBeVisible()
+      expect(page.url()).toBe(source)
+    })
+  }
+
+  test('substitui a espera de giro sem acumular ouvintes', async ({ page, baseURL }) => {
+    const { copy, link } = await prepareSearchCopy(page, baseURL, 'pt', viewport, true)
+    const cdp = await page.context().newCDPSession(page)
+    const { result } = await cdp.send('Runtime.evaluate', { expression: 'window' })
+    const counts = async () => {
+      const { listeners } = await cdp.send('DOMDebugger.getEventListeners', { objectId: result.objectId, depth: 0 })
+      return ['resize', 'hashchange', 'blur'].map(type => listeners.filter(item => item.type === type).length)
+    }
+    const base = await counts()
+    await page.touchscreen.tap(...await center(copy))
+    const activate = () => copy.evaluate(button => button.click())
+    for (let i = 1; i <= 6; i++) {
+      if (i > 1) await activate()
+      await expect(copy).toHaveAttribute('aria-busy', 'true')
+      await activate()
+      expect(await page.evaluate(() => window.writes)).toEqual(Array(i).fill(url))
+      await page.evaluate(last => last ? window.succeed() : window.deny(), i === 6)
+      await expect(copy).toBeFocused()
+      if (i < 6) {
+        await expect(link).toHaveValue(url)
+        expect(await counts()).toEqual([base[0] + 2, base[1] + 1, base[2] + 1])
+      }
+    }
+    await expect(page.locator('.search-copy-status')).toHaveText('Link copiado.')
+    expect(await counts()).toEqual(base)
+    await cdp.detach()
+  })
+})

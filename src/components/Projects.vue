@@ -479,8 +479,10 @@ export default {
       if (end <= bottom) return
       // Keep the action and its entire result together, or leave scrolling to the reader.
       const delta = Math.ceil(end + 8 - bottom)
-      if (group.top - delta >= header.bottom + 8)
+      if (group.top - delta >= header.bottom + 8) {
         window.scrollBy({ top: delta, behavior: 'instant' })
+        return delta
+      }
     },
     async copySearchLink({ pointerType, currentTarget }) {
       if (this.ignoreCopyClick(pointerType)) return
@@ -490,7 +492,7 @@ export default {
       if (window.matchMedia('(max-width: 600px) and (orientation: portrait)').matches) {
         return this.revealCopyResult(attempt, currentTarget, button => {
           const field = this.$refs.searchFeedback?.querySelector('input')
-          if (field) this.showProjectResult(button, field)
+          if (field) return this.showProjectResult(button, field)
         }, true)
       }
       // Keyboard activation can reuse the layout that keeps the focused controls in place.
@@ -538,6 +540,7 @@ export default {
         }
         // Shift+Tab can deliver its scroll event after the next activation.
         if (event.type === 'scroll' && window.scrollY === initialScroll) return
+        if (portraitSearch && feedback.status === 'manual') return reveal.abort()
         // Repeating the pending action does not change the user's intent.
         if (event.type === 'keydown' && event.target === currentTarget &&
           ['Enter', ' '].includes(event.key)) return
@@ -564,6 +567,22 @@ export default {
             Math.abs(this.$el.getBoundingClientRect().bottom - position.bottom) < 1
         }
         if ((rotated && beforeResult?.scroll !== initialScroll) || !canReveal(beforeResult)) return
+        if (portraitSearch && !rotated && feedback.status === 'manual') {
+          // Account only for the instant scroll requested to expose the portrait field.
+          initialScroll += show(currentTarget) ?? 0
+          // Keep only the untouched, focused fallback eligible for its first turn.
+          if (document.activeElement !== currentTarget || window.scrollY !== initialScroll) return
+          currentTarget.addEventListener('blur', () => reveal.abort(), { signal })
+          window.addEventListener('blur', () => reveal.abort(), { signal })
+          window.addEventListener('hashchange', () => reveal.abort(), { signal })
+          await new Promise(resolve => {
+            signal.addEventListener('abort', resolve, { once: true })
+            window.addEventListener('resize', () => requestAnimationFrame(resolve), { once: true, signal })
+          })
+          if (!canReveal() || document.activeElement !== currentTarget || window.innerWidth <= window.innerHeight ||
+            currentTarget.getBoundingClientRect().bottom >= 0) return
+          rotated = true
+        }
         // Reuse the compact margins so both focus rings fit between header and notice.
         const notice = rotated && document.querySelector('.cookie-consent-banner')
         if (notice && document.activeElement === currentTarget &&
@@ -825,6 +844,7 @@ export default {
     },
     async copyLink(url, projectId) {
       if (this.copyFeedback.status === 'pending') return
+      this.copyFeedback.reveal?.abort()
       const version = ++this.copyVersion
       this.copyFeedback = { projectId, status: 'pending', url }
       let status
