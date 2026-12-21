@@ -552,7 +552,11 @@ export default {
           await this.$nextTick()
           if (!canReveal(beforeLayout)) return
         }
-        show(currentTarget)
+        if (rotated && feedback.status === 'success') {
+          const message = this.$refs.searchFeedback.querySelector('.search-copy-status')
+          if (message.getBoundingClientRect().bottom <= 0)
+            this.showProjectResult(currentTarget, message)
+        } else show(currentTarget)
       } finally {
         reveal.abort()
       }
@@ -764,7 +768,7 @@ export default {
         status = 'manual'
       }
       if (version !== this.copyVersion) return
-      const beforeResult = projectId === 'search' && status === 'manual'
+      const beforeResult = projectId === 'search'
         ? this.searchPosition()
         : null
       this.copyFeedback.status = status

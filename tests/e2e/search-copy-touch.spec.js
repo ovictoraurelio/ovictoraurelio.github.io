@@ -438,6 +438,7 @@ async function prepareSearchCopy(page, baseURL, locale, viewport, pending = fals
       value: { writeText: url => {
         window.writes.push(url)
         if (pending) return new Promise((resolve, reject) => {
+          window.succeed = () => resolve()
           window.deny = () => reject(new DOMException('Denied', 'NotAllowedError'))
         })
         return Promise.reject(new DOMException('Denied', 'NotAllowedError'))
@@ -460,6 +461,42 @@ async function prepareSearchCopy(page, baseURL, locale, viewport, pending = fals
 for (const touch of [false, true]) {
   test.describe('endereço manual em retrato', () => {
     test.use({ hasTouch: touch, isMobile: touch })
+    for (const locale of ['pt', 'en']) {
+      for (const notice of [true, false]) {
+        test(`confirmação após giro (${locale}) por ${touch ? 'toque' : 'teclado'} ${notice ? 'com' : 'sem'} aviso`, async ({ page, baseURL }) => {
+          if (!notice) await page.addInitScript(() => sessionStorage.setItem('cookieNoticeDismissed', 'true'))
+          const { copy, link } = await prepareSearchCopy(page, baseURL, locale, { width: 390, height: 844 }, true)
+          if (touch) {
+            const [x, y] = await copy.evaluate(el => {
+              const r = el.getBoundingClientRect()
+              return [r.left + r.width / 2, r.top + r.height / 2]
+            })
+            await page.touchscreen.tap(x, y)
+          } else {
+            await page.keyboard.press('Tab')
+            await page.keyboard.press('Tab')
+            await page.keyboard.press('Enter')
+          }
+          await expect(copy).toHaveAttribute('aria-busy', 'true')
+          await page.setViewportSize({ width: 844, height: 390 })
+          await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+          await page.evaluate(() => window.succeed())
+          const status = page.locator('.search-copy-status[role="status"][aria-atomic="true"]')
+          await expect(status).toHaveText(locale === 'pt' ? 'Link copiado.' : 'Link copied.')
+          await expect(copy).toBeFocused()
+          await expect(link).toHaveCount(0)
+          await expect(page.locator('.cookie-consent-banner')).toHaveCount(notice ? 1 : 0)
+          expect(await status.evaluate(el => {
+            const range = document.createRange()
+            range.selectNodeContents(el)
+            const r = range.getBoundingClientRect()
+            return [0.05, 0.5, 0.95].every(x => [0.1, 0.5, 0.9].every(y =>
+              el.contains(document.elementFromPoint(r.left + x * r.width, r.top + y * r.height))))
+          })).toBe(true)
+          expect(await page.evaluate(() => window.writes)).toEqual(['https://victoraurelio.com/?keep=a&keep=b&projectSearch=CEP'])
+        })
+      }
+    }
     for (const [locale, rotate] of [['en', false], ['pt', true], ['en', true]]) {
       for (const notice of [true, false]) {
         const scenario = rotate ? `recusa após giro (${locale})` : 'recusa em inglês'
