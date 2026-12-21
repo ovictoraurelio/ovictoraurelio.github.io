@@ -5,7 +5,11 @@
     @keydown.esc="closeMenu"
     @focusout="closeMenuOnExit">
     <div class="site-shell header-inner">
-      <RouterLink class="brand" to="/" @click="menuOpen = false">
+      <RouterLink
+        :referrerpolicy="$route.meta.notFound ? 'no-referrer' : null"
+        class="brand"
+        to="/"
+        @click="menuOpen = false">
         <span class="brand-mark" aria-hidden="true">va<span>.</span></span>
         <span class="brand-name">Victor Aurélio</span>
       </RouterLink>
@@ -18,11 +22,13 @@
         <RouterLink
           v-for="link in links"
           :key="link.id"
+          :referrerpolicy="$route.meta.notFound ? 'no-referrer' : null"
           :to="'/#' + link.id"
           @click="selectSection(link.id)"
           >{{ $t(link.label) }}</RouterLink
         >
         <RouterLink
+          :referrerpolicy="$route.meta.notFound ? 'no-referrer' : null"
           class="mobile-contact"
           to="/contact"
           @click="menuOpen = false"
@@ -51,7 +57,10 @@
             <span aria-hidden="true">🇬🇧</span>EN
           </button>
         </div>
-        <RouterLink class="button button-small header-contact" to="/contact"
+        <RouterLink
+          :referrerpolicy="$route.meta.notFound ? 'no-referrer' : null"
+          class="button button-small header-contact"
+          to="/contact"
           >{{ $t('ui.nav.contact') }}<AppIcon name="external"
         /></RouterLink>
         <button

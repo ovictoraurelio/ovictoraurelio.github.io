@@ -15,9 +15,12 @@
     <div class="cookie-actions">
       <button class="button button-small" type="button" @click="acceptCookies">
         {{ $t('cookies.accept') }}<AppIcon name="check" /></button
-      ><RouterLink class="text-link" to="/privacy">{{
-        $t('cookies.learnMore')
-      }}</RouterLink>
+      ><RouterLink
+        :referrerpolicy="$route.meta.notFound ? 'no-referrer' : null"
+        class="text-link"
+        to="/privacy"
+        >{{ $t('cookies.learnMore') }}</RouterLink
+      >
     </div>
   </aside>
 </template>
@@ -42,11 +45,15 @@ export default {
   methods: {
     getCookie(name) {
       const prefix = name + '='
-      return document.cookie
-        .split(';')
-        .map((item) => item.trim())
-        .find((item) => item.startsWith(prefix))
-        ?.slice(prefix.length)
+      try {
+        return document.cookie
+          .split(';')
+          .map((item) => item.trim())
+          .find((item) => item.startsWith(prefix))
+          ?.slice(prefix.length)
+      } catch (_error) {
+        return undefined
+      }
     },
     dismissNotice() {
       this.showConsent = false
@@ -67,7 +74,11 @@ export default {
         'SameSite=Lax'
       ]
       if (window.location.protocol === 'https:') attributes.push('Secure')
-      document.cookie = attributes.join('; ')
+      try {
+        document.cookie = attributes.join('; ')
+      } catch (_error) {
+        /* The browser may block writes. Hide only the current notice. */
+      }
       this.showConsent = false
     },
     hasAcceptedCookies() {

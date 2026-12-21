@@ -3,7 +3,10 @@
     <div class="site-shell">
       <div class="footer-top">
         <div>
-          <RouterLink class="brand" to="/"
+          <RouterLink
+            :referrerpolicy="$route.meta.notFound ? 'no-referrer' : null"
+            class="brand"
+            to="/"
             ><span class="brand-mark" aria-hidden="true">va<span>.</span></span
             ><span class="brand-name">Victor Aurélio</span></RouterLink
           >
@@ -23,9 +26,15 @@
       <div class="footer-bottom">
         <p>© {{ new Date().getFullYear() }} Victor Aurélio</p>
         <div>
-          <RouterLink to="/contact">{{ $t('footer.links.contact') }}</RouterLink
-          ><RouterLink to="/terms">{{ $t('footer.terms') }}</RouterLink
-          ><RouterLink to="/privacy">{{ $t('footer.privacy') }}</RouterLink>
+          <RouterLink
+            :referrerpolicy="$route.meta.notFound ? 'no-referrer' : null"
+            to="/contact">{{ $t('footer.links.contact') }}</RouterLink
+          ><RouterLink
+            :referrerpolicy="$route.meta.notFound ? 'no-referrer' : null"
+            to="/terms">{{ $t('footer.terms') }}</RouterLink
+          ><RouterLink
+            :referrerpolicy="$route.meta.notFound ? 'no-referrer' : null"
+            to="/privacy">{{ $t('footer.privacy') }}</RouterLink>
         </div>
       </div>
     </div>

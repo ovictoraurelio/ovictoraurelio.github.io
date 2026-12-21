@@ -1,6 +1,7 @@
 /**
  * Serviço para rastreamento de navegação e envio de notificações
  */
+import { PROJECT_IDS } from '../utils/project-ids'
 import { PROJECT_SEARCH_PARAM } from '../utils/project-search'
 
 const TRACKING_WEBHOOK =
@@ -40,6 +41,24 @@ const sanitizeText = (value) => {
   return value.trim().replace(/\s+/g, ' ')
 }
 
+const withoutUnknownFragment = (value, resolvedHash) => {
+  if (!value) return value
+  const start = value.indexOf('#')
+  if (start === -1) return value
+
+  try {
+    const id = resolvedHash ? resolvedHash.slice(1) : decodeURIComponent(value.slice(start + 1))
+    if (document.getElementById(id)) return value
+    // A shared project can be hidden by the current filter or still mounting.
+    if (document.getElementById('projects') && Object.values(PROJECT_IDS).includes(id)) {
+      return value
+    }
+  } catch (_error) {
+    // Malformed fragments have no reliable target.
+  }
+  return value.slice(0, start)
+}
+
 const withoutProjectSearch = (value) => {
   if (!value) return value
   try {
@@ -51,6 +70,20 @@ const withoutProjectSearch = (value) => {
       : url.href
   } catch (_error) {
     return value
+  }
+}
+
+const matchesDirectUrl = (source, path) => {
+  try {
+    const address = new URL(source)
+    const current = new URL(window.location.origin + path)
+    // Projects serializes the query even without a search term. Compare copies
+    // with the same serialization, preserving parameter order and duplicates.
+    address.searchParams.delete(PROJECT_SEARCH_PARAM)
+    current.searchParams.delete(PROJECT_SEARCH_PARAM)
+    return address.href === current.href
+  } catch (_error) {
+    return false
   }
 }
 
@@ -72,29 +105,40 @@ const sanitizeRoute = (route) => {
   }
 }
 
-const buildRequest = (route) => {
-  const normalizedPath = withoutProjectSearch(
-    normalizePath(
-      route?.fullPath || route?.path || sanitizeText(window?.location?.pathname)
-    )
+const pageFields = (route) => {
+  if (route?.meta?.notFound) {
+    return {
+      currentPage: '/404',
+      referrer: '',
+      routeDetails: JSON.stringify({ name: '404', params: {}, query: {} })
+    }
+  }
+
+  const path = withoutProjectSearch(
+    normalizePath(route?.fullPath || route?.path || sanitizeText(window?.location?.pathname))
   )
-  const deviceInfo = getDeviceInfo()
-  const routeDetails = sanitizeRoute(route)
+  const referrer = sanitizeText(document?.referrer)
+  const source = withoutProjectSearch(referrer || sanitizeText(window?.location?.href))
+  const direct = !referrer && route?.hash && matchesDirectUrl(source, path)
 
   return {
-    currentPage: normalizedPath,
-    referrer:
-      withoutProjectSearch(
-        sanitizeText(document?.referrer) || sanitizeText(window?.location?.href)
-      ) || 'Acesso direto',
-    device: `${deviceInfo.device} - ${deviceInfo.browser}`,
-    screen: deviceInfo.screen,
-    timestamp: new Date().toISOString(),
-    routeDetails: JSON.stringify(routeDetails)
+    currentPage: withoutUnknownFragment(path, route?.hash),
+    referrer: withoutUnknownFragment(source, direct ? route?.hash : undefined) || 'Acesso direto',
+    routeDetails: JSON.stringify(sanitizeRoute(route))
   }
 }
 
-const postJson = async (url, body) => {
+const buildRequest = (route) => {
+  const deviceInfo = getDeviceInfo()
+  return {
+    ...pageFields(route),
+    device: `${deviceInfo.device} - ${deviceInfo.browser}`,
+    screen: deviceInfo.screen,
+    timestamp: new Date().toISOString()
+  }
+}
+
+const postJson = async (url, body, referrerPolicy) => {
   if (!isBrowser) {
     return false
   }
@@ -107,6 +151,7 @@ const postJson = async (url, body) => {
   try {
     const response = await fetch(url, {
       method: 'POST',
+      referrerPolicy,
       signal: controller.signal,
       headers: {
         'Content-Type': 'application/json',
@@ -203,13 +248,27 @@ export function detectBrowser(userAgent = '') {
   return 'Desconhecido'
 }
 
+const hasAcceptedCookies = () => {
+  try {
+    const prefix = 'cookiesAccepted='
+    const cookie = document.cookie
+      .split(';')
+      .map((item) => item.trim())
+      .find((item) => item.startsWith(prefix))
+    return cookie?.slice(prefix.length).toLowerCase() === 'true'
+  } catch (_error) {
+    return false
+  }
+}
+
 export async function trackPageView(route) {
-  if (!isBrowser || isLocalTrackingRequest()) {
+  if (!isBrowser || isLocalTrackingRequest() || !hasAcceptedCookies()) {
     return false
   }
 
   const data = buildRequest(route)
-  return postJson(TRACKING_WEBHOOK, data)
+  const referrerPolicy = route?.meta?.notFound ? 'no-referrer' : undefined
+  return postJson(TRACKING_WEBHOOK, data, referrerPolicy)
 }
 
 export default {
