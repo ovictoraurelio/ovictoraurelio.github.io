@@ -688,8 +688,7 @@ export default {
     },
     async showTouchResult(button, temporaryColumn = false, clicked = false) {
       const compact = hasCompactResult()
-      if (!compact && (this.copyFeedback.status !== 'success' || document.activeElement !== button ||
-        window.innerWidth <= window.innerHeight)) return
+      if (!compact && (document.activeElement !== button || window.innerWidth <= window.innerHeight)) return
       const area = this.$refs.searchFeedback
       const notice = document.querySelector('.cookie-consent-banner')
       const top = document.querySelector('header').getBoundingClientRect().bottom
@@ -702,10 +701,23 @@ export default {
         const range = document.createRange()
         range.selectNodeContents(area.querySelector('.search-copy-status'))
         const text = range.getBoundingClientRect()
-        if (text.bottom > banner.top && text.top < banner.bottom && text.left < banner.right &&
-          text.right > banner.left && bounds.right - text.width >= banner.right + 12)
-          this.copyFeedback.layout = { 'copy-at-end': true }
-        return
+        const covered = text.bottom > banner.top && text.top < banner.bottom &&
+          text.left < banner.right && text.right > banner.left
+        const sideWidth = bounds.right - banner.right - 12
+        const field = area.querySelector('input')?.getBoundingClientRect()
+        if (!field) {
+          if (covered && sideWidth >= text.width)
+            this.copyFeedback.layout = { 'copy-at-end': true }
+          return
+        }
+        // Reuse the compact flow only when the instruction or the link center is behind the notice.
+        const x = field.left + field.width / 2
+        const y = field.top + field.height / 2
+        if (!covered && !(x >= banner.left && x <= banner.right && y >= banner.top && y <= banner.bottom)) return
+        if (!hasResultColumn() || bounds.top < top || bounds.bottom > window.innerHeight) return
+        if (sideWidth >= 120 ? sideWidth < text.width :
+          bounds.width < text.width + 8 + 120 || button.parentElement.getBoundingClientRect().bottom + field.height + 8 > bottom)
+          return
       }
       // The selected field can come back from above the viewport on resize.
       if (!temporaryColumn && bounds.bottom <= bottom && !(clicked && banner && hasResultColumn())) return
@@ -716,7 +728,7 @@ export default {
         // If the field cannot fit beside the notice, use the space above it.
         const inset = bounds.width - side >= 120 ? side : 0
         // A column used only during resize must not replace the original layout.
-        if (!temporaryColumn) this.copyFeedback.compact = true
+        if (compact && !temporaryColumn) this.copyFeedback.compact = true
         this.copyFeedback.layout = { 'touch-flow': true, 'touch-tight': !!banner && !inset }
         this.copyFeedback.position = { '--result-inset': inset + 'px' }
         if (inset) return
