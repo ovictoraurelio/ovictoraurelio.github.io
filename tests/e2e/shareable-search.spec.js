@@ -11,6 +11,8 @@ const labels = {
 
 const trackingSource = () => readFileSync(path.resolve('src/services/tracking.js'), 'utf8')
     .replace(/import \{ PROJECT_SEARCH_PARAM \} from '[^']+'/, "const PROJECT_SEARCH_PARAM = 'projectSearch'")
+    .replace(/import \{ PROJECT_IDS \} from '[^']+'/, () =>
+      readFileSync(path.resolve('src/utils/project-ids.js'), 'utf8').replace('export const', 'const'))
     .replace('import.meta.env.VITE_TRACKING_WEBHOOK', 'undefined')
     .replace(/export (async )?function/g, '$1function')
     .replace('export default {', 'globalThis.tracking = {')
@@ -48,6 +50,133 @@ test('tracking exige aceite antes de preparar ou enviar a visita', async () => {
   expect({ reads, posts }).toEqual({ reads: 1, posts: 1 })
 })
 
+test('tracking descarta fragmentos sem destino só na visita e preserva âncoras públicas', async () => {
+  const captured = []
+  const location = { hostname: 'visit.invalid' }
+  const sandbox = {
+    window: { location },
+    navigator: { userAgent: 'Chrome/124' },
+    document: {
+      cookie: 'cookiesAccepted=true',
+      referrer: '',
+      getElementById: id => id === 'projects' ? {} : null
+    },
+    URL, AbortController, setTimeout, clearTimeout,
+    fetch: async (_, options) => { captured.push(JSON.parse(options.body)); return { ok: true } }
+  }
+  vm.runInNewContext(trackingSource(), sandbox)
+  for (const [hash, expected] of [
+    ['#private-marker', ''],
+    ['#%70rivate%3Amarker', ''],
+    ['#projects%2Fprivate', ''],
+    ['#project-inexistente', ''],
+    ['#invalid%ZZ', ''],
+    ['#%70rojects', '#%70rojects'],
+    ['#project-energia-consumida', '#project-energia-consumida']
+  ]) {
+    const fullPath = '/home?ref=a&ref=b&project%53earch=private&projectSearch=other' + hash
+    location.href = 'https://visit.invalid' + fullPath
+    const route = { fullPath, query: { ref: ['a', 'b'], projectSearch: ['private', 'other'] } }
+    const original = JSON.stringify({ route, location })
+    expect(await sandbox.tracking.trackPageView(route)).toBe(true)
+    expect(captured).toHaveLength(1)
+    const body = captured.shift()
+    expect(body.currentPage).toBe('/home?ref=a&ref=b' + expected)
+    expect(body.referrer).toBe('https://visit.invalid/home?ref=a&ref=b' + expected)
+    expect(JSON.parse(body.routeDetails).query).toEqual({ ref: ['a', 'b'] })
+    expect(JSON.stringify({ route, location })).toBe(original)
+  }
+
+  const fullPath = '/#%2570rojects'
+  location.href = 'https://visit.invalid' + fullPath
+  sandbox.document.referrer = 'https://source.invalid/other#%2570rojects'
+  expect(await sandbox.tracking.trackPageView({ fullPath, hash: '#projects' })).toBe(true)
+  expect(captured.shift()).toMatchObject({ currentPage: fullPath, referrer: 'https://source.invalid/other' })
+
+  location.origin = 'https://visit.invalid'
+  sandbox.document.referrer = ''
+  const path = '/home?ref=a%20b&x&ref=c&ref=c#%2570rojects'
+  for (const [address, same] of [
+    ['https://visit.invalid/home?ref=a+b&x=&ref=c&ref=c#%2570rojects', true],
+    ['https://other.invalid/home?ref=a+b&x=&ref=c&ref=c#%2570rojects', false],
+    ['https://visit.invalid/other?ref=a+b&x=&ref=c&ref=c#%2570rojects', false],
+    ['https://visit.invalid/home?x=&ref=a+b&ref=c&ref=c#%2570rojects', false],
+    ['https://visit.invalid/home?ref=a+b&x=&ref=c#%2570rojects', false],
+    ['https://visit.invalid/home?ref=a+b&x=&ref=c&ref=c#unknown', false]
+  ]) {
+    location.href = address
+    expect(await sandbox.tracking.trackPageView({ fullPath: path, hash: '#projects' })).toBe(true)
+    expect.soft(captured.shift()).toMatchObject({ currentPage: path, referrer: same ? address : address.split('#')[0] })
+  }
+})
+
+test('visita preserva a grafia das âncoras resolvidas pelo roteador', async ({ browser }) => {
+  const origin = 'https://visit.invalid'
+  const context = await browser.newContext({ serviceWorkers: 'block', reducedMotion: 'reduce' })
+  const visits = []
+  try {
+    await context.addCookies([{ url: origin, name: 'cookiesAccepted', value: 'true' }])
+    await context.routeWebSocket('**/*', socket => socket.close())
+    await context.route('**/*', async route => {
+      const request = route.request()
+      const url = new URL(request.url())
+      if (request.method() === 'GET' && url.origin === origin) {
+        const response = await context.request.get(baseURL + url.pathname + url.search, { maxRedirects: 0 })
+        return route.fulfill({ response })
+      }
+      if (request.method() === 'POST' && url.pathname === '/webhooks/site-access') {
+        visits.push(request.postDataJSON())
+        return route.fulfill({ json: { ok: true }, headers: { 'access-control-allow-origin': origin } })
+      }
+      return route.abort()
+    })
+
+    for (const ref of ['a%20b', 'a+b']) {
+      const page = await context.newPage()
+      const path = '/home?ref=' + ref + '#%2577ork'
+      const address = origin + '/home?ref=a+b#%2577ork'
+      await Promise.all([page.waitForResponse('**/webhooks/site-access'), page.goto(origin + path)])
+      expect(page.url()).toBe(address)
+      expect(await page.evaluate(() => document.referrer)).toBe('')
+      await expect(page.locator('#work')).toBeInViewport()
+      expect(visits).toHaveLength(1)
+      expect.soft(visits.shift()).toMatchObject({ currentPage: path, referrer: address })
+      await page.close()
+    }
+
+    for (const [path, hash, expected] of [
+      ['/#%77ork', '#work', '/#%77ork'],
+      ['/#%2577ork', '#work', '/#%2577ork'],
+      ['/#project-%63ep', '#project-cep', '/#project-%63ep'],
+      ['/#project-%2563ep', '#project-cep', '/#project-%2563ep'],
+      ['/?projectSearch=zzz#project-%2563ep', '#project-cep', '/#project-%2563ep'],
+      ['/home?ref=a&project%53earch=zzz&projectSearch=CEP#project-%2563ep', '#project-cep', '/home?ref=a#project-%2563ep'],
+      ['/#project-%252563ep', '#project-%63ep', '/'],
+      ['/#project-%2563ep-extra', '#project-cep-extra', '/'],
+      ['/#invalid%ZZ', '#invalid%ZZ', '/']
+    ]) {
+      const page = await context.newPage()
+      await Promise.all([page.waitForResponse('**/webhooks/site-access'), page.goto(origin + path)])
+      const address = path.replace('project%53earch=zzz&projectSearch=CEP', 'projectSearch=zzz')
+      expect(page.url()).toBe(origin + address)
+      expect(await page.evaluate(() => document.querySelector('#app').__vue_app__.config.globalProperties.$route.hash)).toBe(hash)
+      if (path.includes('projectSearch')) {
+        await expect(page.getByRole('searchbox')).toHaveValue('zzz')
+        await expect(page.locator('#project-cep')).toHaveCount(0)
+      } else if (hash === '#project-cep') {
+        await expect(page.locator('#project-cep [aria-expanded]')).toHaveAttribute('aria-expanded', 'true')
+      } else if (hash === '#work') {
+        await expect(page.locator('#work')).toBeInViewport()
+      }
+      expect(visits).toHaveLength(1)
+      expect.soft(visits.shift()).toMatchObject({ currentPage: expected, referrer: origin + expected })
+      await page.close()
+    }
+  } finally {
+    await context.close()
+  }
+})
+
 test('tracking remove somente o termo em entrada/reload sem alterar URL ou rota', async ({ page }) => {
   await prepare(page, 'pt')
   const source = trackingSource()
@@ -61,13 +190,14 @@ test('tracking remove somente o termo em entrada/reload sem alterar URL ou rota'
       const route = document.querySelector('#app').__vue_app__.config.globalProperties.$route
       return { href: location.href, referrer: document.referrer, route: { fullPath: route.fullPath, path: route.path, name: route.name, query: route.query, params: route.params } }
     })
+    const targets = await page.locator('[id]').evaluateAll(nodes => nodes.map(node => node.id))
     const untouched = JSON.stringify(snapshot)
     const captured = []
     // Exercise the real tracking module in an isolated browser-like VM. A local
     // fetch interceptor captures the body; the webhook never receives a request.
     const sandbox = {
       window: { location: { href: snapshot.href, hostname: 'tracking-test.invalid' }, screen: { width: 1280, height: 900 } },
-      navigator: { userAgent: 'Chrome/124' }, document: { cookie: 'cookiesAccepted=true', referrer: snapshot.referrer },
+      navigator: { userAgent: 'Chrome/124' }, document: { cookie: 'cookiesAccepted=true', referrer: snapshot.referrer, getElementById: id => targets.includes(id) ? {} : null },
       URL, AbortController, setTimeout, clearTimeout, console,
       fetch: async (url, options) => { captured.push({ url, body: JSON.parse(options.body) }); return { ok: true } }
     }

@@ -1,6 +1,7 @@
 /**
  * Serviço para rastreamento de navegação e envio de notificações
  */
+import { PROJECT_IDS } from '../utils/project-ids'
 import { PROJECT_SEARCH_PARAM } from '../utils/project-search'
 
 const TRACKING_WEBHOOK =
@@ -40,6 +41,24 @@ const sanitizeText = (value) => {
   return value.trim().replace(/\s+/g, ' ')
 }
 
+const withoutUnknownFragment = (value, resolvedHash) => {
+  if (!value) return value
+  const start = value.indexOf('#')
+  if (start === -1) return value
+
+  try {
+    const id = resolvedHash ? resolvedHash.slice(1) : decodeURIComponent(value.slice(start + 1))
+    if (document.getElementById(id)) return value
+    // A shared project can be hidden by the current filter or still mounting.
+    if (document.getElementById('projects') && Object.values(PROJECT_IDS).includes(id)) {
+      return value
+    }
+  } catch (_error) {
+    // Malformed fragments have no reliable target.
+  }
+  return value.slice(0, start)
+}
+
 const withoutProjectSearch = (value) => {
   if (!value) return value
   try {
@@ -51,6 +70,20 @@ const withoutProjectSearch = (value) => {
       : url.href
   } catch (_error) {
     return value
+  }
+}
+
+const matchesDirectUrl = (source, path) => {
+  try {
+    const address = new URL(source)
+    const current = new URL(window.location.origin + path)
+    // Projects serializes the query even without a search term. Compare copies
+    // with the same serialization, preserving parameter order and duplicates.
+    address.searchParams.delete(PROJECT_SEARCH_PARAM)
+    current.searchParams.delete(PROJECT_SEARCH_PARAM)
+    return address.href === current.href
+  } catch (_error) {
+    return false
   }
 }
 
@@ -81,18 +114,16 @@ const pageFields = (route) => {
     }
   }
 
-  const normalizedPath = withoutProjectSearch(
-    normalizePath(
-      route?.fullPath || route?.path || sanitizeText(window?.location?.pathname)
-    )
+  const path = withoutProjectSearch(
+    normalizePath(route?.fullPath || route?.path || sanitizeText(window?.location?.pathname))
   )
+  const referrer = sanitizeText(document?.referrer)
+  const source = withoutProjectSearch(referrer || sanitizeText(window?.location?.href))
+  const direct = !referrer && route?.hash && matchesDirectUrl(source, path)
 
   return {
-    currentPage: normalizedPath,
-    referrer:
-      withoutProjectSearch(
-        sanitizeText(document?.referrer) || sanitizeText(window?.location?.href)
-      ) || 'Acesso direto',
+    currentPage: withoutUnknownFragment(path, route?.hash),
+    referrer: withoutUnknownFragment(source, direct ? route?.hash : undefined) || 'Acesso direto',
     routeDetails: JSON.stringify(sanitizeRoute(route))
   }
 }
