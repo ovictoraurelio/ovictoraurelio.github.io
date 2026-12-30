@@ -267,7 +267,7 @@ export default {
   inject: ['hasContactDraft'],
   data() {
     return {
-      footerFocusY: null,
+      footerFocus: null,
       formData: {
         name: '',
         phone: '',
@@ -294,31 +294,33 @@ export default {
   },
   watch: {
     isSubmitting(pending, previous, onCleanup) {
-      const link = document.querySelector('.footer-bottom a[href^="/privacy"]')
-      const focusY = this.footerFocusY
-      this.footerFocusY = null
-      if (!link) return
+      const focus = this.footerFocus
+      this.footerFocus = null
 
       if (pending) {
+        const links = document.querySelectorAll(
+          '.footer-bottom a[href^="/privacy"], .footer-bottom a[href^="/terms"]'
+        )
         const controller = new AbortController()
         const options = { signal: controller.signal }
         let pointerUsed = false
-        const rememberPosition = ({ relatedTarget }) => {
+        const rememberPosition = ({ relatedTarget, currentTarget: link }) => {
           // Returning to the window must not replace the original Tab position.
-          if (!relatedTarget && (pointerUsed || this.footerFocusY !== null)) return
-          this.footerFocusY = link.matches(':focus-visible') ? window.scrollY : null
+          if (!relatedTarget && (pointerUsed || this.footerFocus !== null)) return
+          this.footerFocus = link.matches(':focus-visible') ? { link, y: window.scrollY } : null
         }
-        link.addEventListener('focus', rememberPosition, options)
+        for (const link of links) link.addEventListener('focus', rememberPosition, options)
         document.addEventListener('pointerdown', () => {
           pointerUsed = true
-          this.footerFocusY = null
+          this.footerFocus = null
         }, options)
         onCleanup(() => controller.abort())
         return
       }
 
       // A hidden tab keeps its active element but loses :focus-visible.
-      if (focusY !== window.scrollY || document.activeElement !== link) return
+      if (!focus || focus.y !== window.scrollY || document.activeElement !== focus.link) return
+      const { link } = focus
 
       // A new status can push a previously visible footer below the viewport.
       const before = link.getBoundingClientRect()

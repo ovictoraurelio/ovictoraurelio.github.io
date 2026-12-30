@@ -24,7 +24,7 @@
         <p>© {{ new Date().getFullYear() }} Victor Aurélio</p>
         <div>
           <RouterLink to="/contact">{{ $t('footer.links.contact') }}</RouterLink
-          ><RouterLink to="/terms">{{ $t('footer.terms') }}</RouterLink
+          ><PrivacyLink terms>{{ $t('footer.terms') }}</PrivacyLink
           ><PrivacyLink>{{ $t('footer.privacy') }}</PrivacyLink>
         </div>
       </div>

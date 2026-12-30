@@ -14,15 +14,17 @@
 export default {
   inject: ['hasContactDraft'],
   props: {
-    newTab: Boolean
+    newTab: Boolean,
+    terms: Boolean
   },
   computed: {
     separate() {
       return this.newTab || this.hasContactDraft
     },
     destination() {
-      if (!this.separate) return '/privacy'
-      return this.$i18n.locale === 'en' ? '/privacy?lang=en' : '/privacy?lang=pt'
+      const path = this.terms ? '/terms' : '/privacy'
+      if (!this.separate) return path
+      return { path, query: { lang: this.$i18n.locale === 'en' ? 'en' : 'pt' } }
     }
   }
 }

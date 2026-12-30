@@ -55,7 +55,7 @@ for (const [locale, width, height] of [['pt-BR', 1366, 900], ['en-US', 390, 844]
             await page.keyboard.press('Enter')
             await expect(page.locator('fieldset')).toHaveAttribute('disabled', '')
             if (interaction) {
-              const terms = page.locator('.footer-bottom a[href="/terms"]')
+              const terms = page.locator(`.footer-bottom a[href="/terms?lang=${locale.slice(0, 2)}"]`)
               await tabTo(page, terms)
               const box = await link.boundingBox()
               const opened = context.waitForEvent('page')
@@ -108,7 +108,8 @@ for (const [locale, width, height] of [['pt-BR', 1366, 900], ['en-US', 390, 844]
           }
           await expect(link).toHaveAttribute('href', status === 200 ? '/privacy' : '/privacy?lang=' + locale.slice(0, 2))
           await page.keyboard.press('Shift+Tab')
-          await expect(page.locator(source === 'aviso' ? '.cookie-actions button' : '.footer-bottom a[href="/terms"]')).toBeFocused()
+          const termsHref = status === 200 ? '/terms' : '/terms?lang=' + locale.slice(0, 2)
+          await expect(page.locator(source === 'aviso' ? '.cookie-actions button' : `.footer-bottom a[href="${termsHref}"]`)).toBeFocused()
           expect(posts).toBe(1)
           expect(await context.cookies()).toEqual([])
         })

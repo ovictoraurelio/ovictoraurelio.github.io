@@ -49,8 +49,8 @@ const getBrowserLocale = () => {
     return DEFAULT_LOCALE
   }
 
-  // The contact form opens a separate tab, even when storage is unavailable.
-  if (window.location.pathname === '/privacy') {
+  // Legal links can open a separate tab, even when storage is unavailable.
+  if (['/privacy', '/terms'].includes(window.location.pathname)) {
     const languages = new URLSearchParams(window.location.search).getAll('lang')
     if (languages.length === 1 && SUPPORTED_LOCALES.has(languages[0])) {
       return languages[0]
