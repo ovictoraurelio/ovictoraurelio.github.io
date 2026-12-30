@@ -130,8 +130,8 @@ for (const locale of ['pt-BR', 'en-US']) {
   })
 }
 
-test.describe('toque no rodapé durante o envio', () => {
-  test.use({ locale: 'pt-BR', viewport: { width: 320, height: 568 }, hasTouch: true, isMobile: true, serviceWorkers: 'block' })
+function footerTouch(width, height) {
+  test.use({ locale: 'pt-BR', viewport: { width, height }, hasTouch: true, isMobile: true, serviceWorkers: 'block' })
 
   const center = link => link.evaluate(el => {
     const rect = el.getBoundingClientRect()
@@ -139,7 +139,9 @@ test.describe('toque no rodapé durante o envio', () => {
     const y = rect.y + rect.height / 2
     const header = document.querySelector('.site-header').getBoundingClientRect()
     const notice = document.querySelector('.cookie-consent-banner').getBoundingClientRect()
-    return { x, y, free: rect.top >= header.bottom && rect.bottom <= notice.top && el.contains(document.elementFromPoint(x, y)) }
+    const limit = rect.right > notice.left && rect.left < notice.right ? notice.top : innerHeight
+    const gap = el.matches(':focus-visible') ? 7 : 0
+    return { x, y, free: rect.top - gap >= header.bottom && rect.bottom + gap <= limit && el.contains(document.elementFromPoint(x, y)) }
   })
 
   for (const path of ['terms', 'privacy']) {
@@ -171,8 +173,12 @@ test.describe('toque no rodapé durante o envio', () => {
         let legal
         try {
           await tabTo(page, page.locator('.form-submit button'))
+          const footer = page.locator('.site-footer')
+          const top = () => footer.evaluate(el => el.getBoundingClientRect().top + scrollY)
+          const initial = await top()
           await page.keyboard.press('Enter')
           await expect(page.locator('fieldset')).toHaveAttribute('disabled', '')
+          if (width > 600) expect(await top()).toBe(initial)
           await tabTo(page, link)
           const before = await center(link)
           expect(before.free).toBe(true)
@@ -200,4 +206,43 @@ test.describe('toque no rodapé durante o envio', () => {
       })
     }
   }
-})
+}
+
+test.describe('toque no rodapé durante o envio', () => footerTouch(320, 568))
+for (const width of [601, 801, 1100]) {
+  test.describe(`toque no rodapé em ${width}px`, () => footerTouch(width, 800))
+}
+
+for (const height of [240, 260]) {
+  test.describe(`rodapé sem rascunho em 601 × ${height}`, () => {
+    test.use({ locale: 'pt-BR', viewport: { width: 601, height }, serviceWorkers: 'block' })
+
+    test('mantém Contato e Termos livres ao avançar e voltar com o aviso aberto', async ({ page, context, baseURL }) => {
+      await context.routeWebSocket('**/*', socket => socket.close())
+      await context.route('**/*', route => {
+        const request = route.request()
+        return request.method() === 'GET' && new URL(request.url()).origin === new URL(baseURL).origin
+          ? route.continue() : route.abort()
+      })
+      await page.goto('/contact')
+      const close = page.locator('.cookie-close')
+      await expect(close).toBeVisible()
+      const contact = page.locator('.footer-bottom a[href="/contact"]')
+      const terms = page.locator('.footer-bottom a[href="/terms"]')
+      await tabTo(page, contact)
+      expect((await position(contact)).visible).toBe(true)
+      await page.keyboard.press('Tab')
+      expect((await position(terms)).visible).toBe(true)
+      await page.keyboard.press('Shift+Tab')
+      expect((await position(contact)).visible).toBe(true)
+      await tabTo(page, close)
+      await page.keyboard.press('Enter')
+      await expect(close).toHaveCount(0)
+      expect(await context.cookies()).toEqual([])
+    })
+  })
+}
+
+for (const height of [320, 360, 390]) {
+  test.describe(`toque no rodapé em 601 × ${height}`, () => footerTouch(601, height))
+}

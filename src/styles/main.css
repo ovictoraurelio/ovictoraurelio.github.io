@@ -1280,6 +1280,59 @@ summary::-webkit-details-marker {
   color: var(--ink);
   font-size: 40px;
 }
+@media (min-width: 601px) and (max-width: 1100px) {
+  /* Leave the footer above the notice, including when reached by Tab. */
+  #main-content:has(.contact-page) ~ .cookie-consent-banner {
+    position: sticky;
+    margin: 0 20px 20px;
+  }
+  #main-content:has(.contact-page) + .site-footer:has(+ .cookie-consent-banner) a {
+    scroll-margin-bottom: 50vh;
+  }
+  @supports selector(:has(*)) {
+    /* Use 68px of the gap and 12px of the form padding. Larger text can grow. */
+    .contact-layout:has(.form-status) {
+      padding-bottom: 12px;
+    }
+    .contact-layout .form-status {
+      display: grid;
+      align-items: center;
+      min-height: 72px;
+      padding: 8px 12px;
+      margin-block: 8px -12px;
+      line-height: 1.5;
+    }
+  }
+}
+@media (min-width: 601px) and (max-width: 1100px) and (max-height: 440px) {
+  /* Leave room for the header above and a focus outline above the notice. */
+  #main-content:has(.contact-page) + .site-footer:has(+ .cookie-consent-banner) a {
+    scroll-margin-bottom: calc(50vh - 16px);
+  }
+  #main-content:has(.contact-page) ~ .cookie-consent-banner {
+    display: grid;
+    grid-template-columns: 1fr 36%;
+    gap: 4px 12px;
+    width: calc(100% - 40px);
+    padding: 10px 48px 10px 14px;
+    bottom: 8px;
+    max-height: calc(50vh - 32px);
+    overflow: auto;
+    margin-bottom: 8px;
+  }
+  #main-content:has(.contact-page) ~ .cookie-consent-banner p {
+    margin: 0;
+  }
+  #main-content:has(.contact-page) ~ .cookie-consent-banner .cookie-actions {
+    grid-area: 1 / 2 / 3;
+    margin: 0;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  #main-content:has(.contact-page) ~ .cookie-consent-banner .text-link {
+    flex: 1;
+  }
+}
 @media (min-width: 1101px) {
   @supports selector(:has(*)) {
     /* One line at 12px uses 60px of the existing 80px gap. Let larger text grow. */
@@ -1344,6 +1397,11 @@ summary::-webkit-details-marker {
   }
   .contact-layout {
     gap: 50px;
+  }
+  .form-submit {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 14px;
   }
   .skill-grid {
     gap: 20px;
@@ -1523,11 +1581,6 @@ summary::-webkit-details-marker {
   .form-row {
     grid-template-columns: 1fr;
     gap: 0;
-  }
-  .form-submit {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 14px;
   }
   .calendar-layout {
     grid-template-columns: 270px minmax(0, 1fr);
