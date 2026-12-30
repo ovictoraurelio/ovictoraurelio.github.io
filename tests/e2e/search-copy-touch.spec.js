@@ -1276,3 +1276,43 @@ test.describe('giro depois da recusa em retrato', () => {
     await cdp.detach()
   })
 })
+
+for (const [locale, width] of [['pt', 1094], ['en', 844]]) {
+  test(`Tab revela a instrução após largura intermediária (${locale})`, async ({ page, baseURL }) => {
+    const { copy, link } = await prepareSearchCopy(page, baseURL, locale, { width: 390, height: 844 }, true)
+    await page.keyboard.press('Tab')
+    await page.keyboard.press('Tab')
+    await page.keyboard.press('Enter')
+    await page.evaluate(() => window.deny())
+    const url = 'https://victoraurelio.com/?keep=a&keep=b&projectSearch=CEP'
+    await expect(link).toHaveValue(url)
+    const paint = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+    await page.setViewportSize({ width: 391, height: 844 })
+    await paint()
+    const position = await page.evaluate(() => scrollY)
+    await page.setViewportSize({ width, height: 390 })
+    await paint()
+    await expect(copy).toBeFocused()
+    expect(await page.evaluate(() => scrollY)).toBe(position)
+
+    await page.keyboard.press('Tab')
+    await paint()
+    await expect(link).toBeFocused()
+    expect(await link.evaluate(el => {
+      const status = document.querySelector('.search-copy-status')
+      const range = document.createRange()
+      range.selectNodeContents(status)
+      const text = range.getBoundingClientRect()
+      const rect = el.getBoundingClientRect()
+      const style = getComputedStyle(el)
+      const ring = parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset)
+      return text.top >= document.querySelector('header').getBoundingClientRect().bottom &&
+        status.contains(document.elementFromPoint(text.left + text.width / 2, text.top + text.height / 2)) &&
+        rect.bottom + ring <= document.querySelector('.cookie-consent-banner').getBoundingClientRect().top &&
+        el.value.slice(el.selectionStart, el.selectionEnd)
+    })).toBe(url)
+    await page.keyboard.press('Shift+Tab')
+    await expect(copy).toBeFocused()
+    expect(await page.evaluate(() => window.writes)).toEqual([url])
+  })
+}

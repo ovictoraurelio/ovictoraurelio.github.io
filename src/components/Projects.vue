@@ -662,13 +662,28 @@ export default {
       window.addEventListener('pointercancel', release, options)
       window.addEventListener('blur', () => press.abort(), { signal: press.signal })
     },
-    selectSearchLink({ currentTarget: field, type, pointerType }) {
+    selectSearchLink({ currentTarget: field, type, pointerType, relatedTarget }) {
       // A click can follow mouseup even after the user selected part of the URL.
       if (pointerType !== 'mouse' || !this.copyFeedback.dragged || field.selectionStart === field.selectionEnd)
         field.select()
       this.searchLinkAnchor?.controller.abort()
       // A mouse press focuses the field before the selection gesture ends.
       if (type === 'focus' && this.searchLinkPress) return
+      // Native focus scrolling can leave the instruction behind the header.
+      if (type === 'focus' && relatedTarget === this.$refs.copySearch &&
+        !this.copyFeedback.layout && window.innerWidth > window.innerHeight) {
+        const notice = document.querySelector('.cookie-consent-banner')
+        if (notice) {
+          const top = document.querySelector('header').getBoundingClientRect().bottom
+          const message = this.$refs.searchFeedback.querySelector('.search-copy-status')
+          const offset = Math.ceil(top - message.getBoundingClientRect().top)
+          const rect = field.getBoundingClientRect()
+          const style = getComputedStyle(field)
+          const ring = parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset)
+          if (offset > 0 && rect.top >= top && rect.bottom + offset + ring <= notice.getBoundingClientRect().top)
+            window.scrollBy({ top: -offset, behavior: 'instant' })
+        }
+      }
       const controller = new AbortController()
       // Tab starts a fresh selection without requesting the compact click layout.
       this.searchLinkAnchor = { controller, field, y: window.scrollY, href: location.href, clicked: type === 'click' }
