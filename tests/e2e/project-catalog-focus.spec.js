@@ -468,3 +468,50 @@ for (const locale of ['pt-BR', 'en-US']) {
     })
   })
 }
+
+for (const locale of ['pt-BR', 'en-US']) {
+  for (const width of [844, 1094]) {
+    test(`Limpar sem resultados acima do aviso em ${locale}, ${width}px`, async ({ page, baseURL }) => {
+      await page.setViewportSize({ width, height: 390 })
+      await page.routeWebSocket('**/*', socket => socket.close())
+      await page.route('**/*', route => {
+        const req = route.request()
+        return new URL(req.url()).origin === new URL(baseURL).origin && req.method() === 'GET'
+          ? route.continue() : route.abort()
+      })
+      await page.addInitScript(lang => localStorage.setItem('preferredLocale', lang), locale.slice(0, 2))
+      const path = '/?keep=a&keep=b'
+      await page.goto(path)
+      await page.waitForSelector('header.is-enhanced')
+      await expect(page.locator('html')).toHaveAttribute('lang', locale === 'en-US' ? 'en' : 'pt-BR')
+      const field = page.getByRole('searchbox')
+      const notice = page.locator('.cookie-consent-banner')
+      await expect(notice).toBeVisible()
+      const length = await page.evaluate(() => history.length)
+      for (let i = 0; i < 80 && !await page.locator('#project-search:focus').count(); i++)
+        await page.keyboard.press('Tab')
+      await expect(field).toBeFocused()
+      await page.keyboard.type('ZZZZX')
+      await page.keyboard.press('Tab')
+      const copy = page.locator('.project-search-controls button')
+      const clear = page.locator('.project-search-empty > button')
+      await expect(copy).toBeFocused()
+      await page.keyboard.press('Tab')
+      await checkFocus(clear)
+      await page.keyboard.press('Shift+Tab')
+      await expect(copy).toBeFocused()
+      await page.keyboard.press('Tab')
+      await checkFocus(clear)
+      await expect(field).toHaveValue('ZZZZX')
+      await page.keyboard.press('Enter')
+      await checkFocus(field)
+      await expect(field).toHaveValue('')
+      await page.keyboard.type('CEP')
+      await expect(field).toHaveValue('CEP')
+      await expect(clear).toHaveCount(0)
+      await expect(notice).toBeVisible()
+      expect(new URL(page.url()).search).toBe('?keep=a&keep=b&projectSearch=CEP')
+      expect(await page.evaluate(() => history.length)).toBe(length)
+    })
+  }
+}
