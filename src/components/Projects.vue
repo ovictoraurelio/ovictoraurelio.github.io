@@ -22,7 +22,9 @@
             type="search"
             :maxlength="searchLimit"
             aria-describedby="project-search-hint"
-            aria-controls="project-results" />
+            aria-controls="project-results"
+            @input="revealEdit"
+            @click="revealSearch" />
           <button
             v-if="searchQuery && visibleProjects.length"
             class="button button-outline"
@@ -410,6 +412,29 @@ export default {
         status = 'manual'
       }
       if (version === this.copyVersion) this.copyFeedback.status = status
+    },
+    async revealEdit({ currentTarget }) {
+      // Only reveal a fresh edit, after the result list has changed the layout.
+      await this.$nextTick()
+      if (document.activeElement !== currentTarget) return
+      const field = currentTarget.getBoundingClientRect()
+      const banner = document.querySelector('.cookie-consent-banner')?.getBoundingClientRect()
+      const top = document.querySelector('header').getBoundingClientRect().bottom + 8
+      const bottom = banner && field.left < banner.right && field.right > banner.left
+        ? banner.top - 8 : window.innerHeight - 8
+      if (bottom - top < field.height) return
+      const delta = Math.min(0, field.top - top) + Math.max(0, field.bottom - bottom)
+      if (delta) window.scrollBy({ top: delta, behavior: 'instant' })
+    },
+    revealSearch({ currentTarget }) {
+      const notice = document.querySelector('.cookie-consent-banner')
+      if (!notice) return
+      const banner = notice.getBoundingClientRect()
+      const field = currentTarget.getBoundingClientRect()
+      // Allow for the outline and the taller row once search actions appear.
+      const overlap = field.bottom + (currentTarget.value ? 8 : 12) - banner.top
+      if (field.left < banner.right && field.top < banner.bottom && overlap > 0)
+        window.scrollBy({ top: overlap, behavior: 'instant' })
     },
     clearSearch() {
       this.searchQuery = ''
