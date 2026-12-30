@@ -1280,6 +1280,18 @@ summary::-webkit-details-marker {
   color: var(--ink);
   font-size: 40px;
 }
+@media (min-width: 1101px) {
+  @supports selector(:has(*)) {
+    /* One line at 12px uses 60px of the existing 80px gap. Let larger text grow. */
+    .contact-layout:has(.form-status) {
+      padding-bottom: 20px;
+    }
+    .contact-layout .form-status {
+      margin-top: 12px;
+      line-height: 1.666667;
+    }
+  }
+}
 @media (min-width: 1450px) {
   .site-shell {
     width: min(1200px, calc(100% - 120px));
