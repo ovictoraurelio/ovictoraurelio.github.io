@@ -1798,6 +1798,13 @@ summary::-webkit-details-marker {
     gap: 32px;
     padding-bottom: 56px;
   }
+  /* Keep the empty gap outside main so a visible footer can anchor a late reply. */
+  #main-content:has(.contact-page):has(+ .site-footer + .cookie-consent-banner) {
+    margin-bottom: 56px;
+  }
+  #main-content:has(+ .site-footer + .cookie-consent-banner) .contact-layout {
+    padding-bottom: 0;
+  }
   .contact-form {
     padding: 22px;
   }

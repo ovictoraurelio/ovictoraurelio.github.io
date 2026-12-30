@@ -129,3 +129,75 @@ for (const locale of ['pt-BR', 'en-US']) {
     })
   })
 }
+
+test.describe('toque no rodapé durante o envio', () => {
+  test.use({ locale: 'pt-BR', viewport: { width: 320, height: 568 }, hasTouch: true, isMobile: true, serviceWorkers: 'block' })
+
+  const center = link => link.evaluate(el => {
+    const rect = el.getBoundingClientRect()
+    const x = rect.x + rect.width / 2
+    const y = rect.y + rect.height / 2
+    const header = document.querySelector('.site-header').getBoundingClientRect()
+    const notice = document.querySelector('.cookie-consent-banner').getBoundingClientRect()
+    return { x, y, free: rect.top >= header.bottom && rect.bottom <= notice.top && el.contains(document.elementFromPoint(x, y)) }
+  })
+
+  for (const path of ['terms', 'privacy']) {
+    for (const status of [200, 400]) {
+      test(`permite tocar em ${path} novamente após HTTP ${status} sem dispensar o aviso`, async ({ page, context, baseURL }) => {
+        let release
+        const pending = new Promise(resolve => { release = resolve })
+        let posts = 0
+        await context.routeWebSocket('**/*', socket => socket.close())
+        await context.route('**/*', async route => {
+          const request = route.request()
+          const url = new URL(request.url())
+          if (request.method() === 'POST' && url.pathname === '/webhooks/contact-message') {
+            posts++
+            await pending
+            return route.fulfill({ status, json: { ok: status === 200 } })
+          }
+          return request.method() === 'GET' && url.origin === new URL(baseURL).origin
+            ? route.continue() : route.abort()
+        })
+        await page.goto('/contact')
+        await expect(page.locator('.cookie-close')).toBeVisible()
+        const fields = { name: 'Teste Local', phone: '00000000000', email: 'teste@example.invalid', message: 'Ação\nCafé' }
+        for (const [key, value] of Object.entries(fields)) {
+          await tabTo(page, page.locator('#' + key))
+          await page.keyboard.insertText(value)
+        }
+        const link = page.locator(`.footer-bottom a[href^="/${path}"]`)
+        let legal
+        try {
+          await tabTo(page, page.locator('.form-submit button'))
+          await page.keyboard.press('Enter')
+          await expect(page.locator('fieldset')).toHaveAttribute('disabled', '')
+          await tabTo(page, link)
+          const before = await center(link)
+          expect(before.free).toBe(true)
+          const opened = context.waitForEvent('page')
+          await page.touchscreen.tap(before.x, before.y)
+          legal = await opened
+          await expect(legal.locator(`.${path}-page h1`)).toBeVisible()
+        } finally {
+          release()
+        }
+        await expect(page.locator(status === 200 ? '.form-status.success' : '.form-status.error')).toBeAttached()
+        await legal.close()
+        await expect(page.locator('.cookie-close')).toBeVisible()
+        for (const [key, value] of Object.entries(fields)) {
+          await expect(page.locator('#' + key)).toHaveValue(status === 200 ? '' : value)
+        }
+        const after = await center(link)
+        expect(after.free).toBe(true)
+        const next = status === 400 ? context.waitForEvent('page') : page
+        await page.touchscreen.tap(after.x, after.y)
+        const destination = await next
+        await expect(destination.locator(`.${path}-page h1`)).toBeVisible()
+        await expect(page.locator('.cookie-close')).toBeVisible()
+        expect(posts).toBe(1)
+      })
+    }
+  }
+})
