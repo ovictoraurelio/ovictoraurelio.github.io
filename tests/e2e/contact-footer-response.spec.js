@@ -246,3 +246,37 @@ for (const height of [240, 260]) {
 for (const height of [320, 360, 390]) {
   test.describe(`toque no rodapé em 601 × ${height}`, () => footerTouch(601, height))
 }
+
+for (const height of [441, 800]) {
+  test.describe(`aviso ampliado em 801 × ${height}`, () => {
+    test.use({ locale: 'pt-BR', viewport: { width: 801, height }, serviceWorkers: 'block' })
+
+    test('mantém Termos e a dispensa acessíveis com rascunho e texto a 28px', async ({ page, context, baseURL }) => {
+      await context.routeWebSocket('**/*', socket => socket.close())
+      await context.route('**/*', route => {
+        const request = route.request()
+        return request.method() === 'GET' && new URL(request.url()).origin === new URL(baseURL).origin
+          ? route.continue() : route.abort()
+      })
+      await page.goto('/contact')
+      const close = page.locator('.cookie-close')
+      await expect(close).toBeVisible()
+      await page.addStyleTag({ content: '.cookie-consent-banner :is(h2, p, button, a), .footer-bottom { font-size: 28px !important }' })
+      await expect(page.locator('.cookie-consent-banner p')).toHaveCSS('font-size', '28px')
+      await tabTo(page, page.locator('#message'))
+      await page.keyboard.insertText('Rascunho local')
+      const terms = page.locator('.footer-bottom a[href^="/terms"]')
+      await tabTo(page, terms)
+      expect((await position(terms)).visible).toBe(true)
+      await tabTo(page, close)
+      expect(await close.evaluate(el => {
+        const rect = el.getBoundingClientRect()
+        return el.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2))
+      })).toBe(true)
+      await page.keyboard.press('Enter')
+      await expect(close).toHaveCount(0)
+      await expect(page.locator('#message')).toHaveValue('Rascunho local')
+      expect(await context.cookies()).toEqual([])
+    })
+  })
+}
