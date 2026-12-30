@@ -1896,6 +1896,25 @@ summary::-webkit-details-marker {
   flex-shrink: 0;
   white-space: nowrap;
 }
+@media (min-width: 801px) {
+  /* Keep the direct address intact and let the form fit the remaining column. */
+  .contact-form {
+    min-width: 0;
+  }
+  .form-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .form-submit {
+    flex-wrap: wrap;
+  }
+  .form-submit p {
+    flex: 1 1 min-content;
+  }
+  .form-submit .button {
+    max-width: 100%;
+    white-space: normal;
+  }
+}
 @media (max-width: 600px) {
   .duration-button {
     grid-template-columns: 1fr;
