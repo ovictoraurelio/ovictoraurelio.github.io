@@ -26,7 +26,7 @@ for (const locale of ['pt-BR', 'en-US']) {
       await expect(page.locator('.cookie-close')).toBeVisible()
     })
 
-    for (const width of [800, 801]) {
+    for (const width of [720, 800, 801]) {
       test(`preserva a área de escrita com o aviso aberto a ${width}px`, async ({ page }) => {
         await page.setViewportSize({ width, height: 441 })
         await page.addStyleTag({
@@ -45,6 +45,7 @@ for (const locale of ['pt-BR', 'en-US']) {
             return document.elementFromPoint(x + 1, y) === el
           }), selector).toBe(true)
         }
+        expect.soft(await page.locator('.contact-layout').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
         await tabToCalendar(page)
         for (const [selector, value] of [['#name', 'Demo'], ['#phone', '  '], ['#email', 'a@example.invalid'], ['#message', 'I']]) {
           await page.keyboard.press('Tab')

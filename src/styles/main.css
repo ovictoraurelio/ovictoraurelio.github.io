@@ -1894,7 +1894,6 @@ summary::-webkit-details-marker {
 }
 .form-submit .button {
   flex-shrink: 0;
-  white-space: nowrap;
 }
 @media (min-width: 801px) {
   /* Keep the direct address intact and let the form fit the remaining column. */
@@ -1912,10 +1911,12 @@ summary::-webkit-details-marker {
   }
   .form-submit .button {
     max-width: 100%;
-    white-space: normal;
   }
 }
 @media (max-width: 600px) {
+  .form-submit .button {
+    white-space: nowrap;
+  }
   .duration-button {
     grid-template-columns: 1fr;
   }
