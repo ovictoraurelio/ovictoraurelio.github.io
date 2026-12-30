@@ -671,7 +671,7 @@ export default {
       if (type === 'focus' && this.searchLinkPress) return
       // Only extend the keyboard return when the browser reports a non-touch input device.
       const returning = sourceCapabilities?.firesTouchEvents === false &&
-        relatedTarget?.matches?.('#project-results > :first-child .project-actions > a:first-child')
+        relatedTarget?.matches?.('.project-search-empty > button, #project-results > :first-child .project-actions > a:first-child')
       // Native focus scrolling can leave the instruction behind the header.
       if (type === 'focus' && (relatedTarget === this.$refs.copySearch || returning) &&
         !this.copyFeedback.layout && window.innerWidth > window.innerHeight) {

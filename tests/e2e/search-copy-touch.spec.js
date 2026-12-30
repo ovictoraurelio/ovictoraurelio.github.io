@@ -428,7 +428,7 @@ for (const [locale, roundTrip] of [['pt', false], ['en', false], ['pt', true], [
   })
 }
 
-async function prepareSearchCopy(page, baseURL, locale, viewport, pending = false) {
+async function prepareSearchCopy(page, baseURL, locale, viewport, pending = false, term = 'CEP') {
   await page.route('**/*', route => new URL(route.request().url()).origin === baseURL
     ? route.continue() : route.abort())
   await page.addInitScript(({ locale, pending }) => {
@@ -452,7 +452,7 @@ async function prepareSearchCopy(page, baseURL, locale, viewport, pending = fals
   for (let i = 0; i < 60 && !await search.evaluate(el => el === document.activeElement); i++)
     await page.keyboard.press('Tab')
   await expect(search).toBeFocused()
-  await page.keyboard.type('CEP')
+  await page.keyboard.type(term)
   const copy = page.locator('.project-search-controls button:last-child')
   const link = page.locator('#project-search-link')
   return { copy, link }
@@ -1317,14 +1317,16 @@ for (const [locale, width] of [['pt', 1094], ['en', 844]]) {
   })
 }
 
-for (const [locale, width] of [['pt', 1094], ['en', 844]]) {
-  test(`Shift+Tab do próximo link revela a instrução de cópia (${locale})`, async ({ page, baseURL }) => {
-    const { copy, link } = await prepareSearchCopy(page, baseURL, locale, { width: 390, height: 844 }, true)
-    await page.keyboard.press('Tab')
+for (const [locale, width, term] of [['pt', 1094, 'CEP'], ['en', 844, 'CEP'], ['pt', 1094, 'ZZZZX'], ['en', 844, 'ZZZZX']]) {
+  const empty = term === 'ZZZZX'
+  const from = empty ? 'de Limpar sem resultados' : 'do próximo link'
+  test(`Shift+Tab ${from} revela a instrução de cópia (${locale})`, async ({ page, baseURL }) => {
+    const { copy, link } = await prepareSearchCopy(page, baseURL, locale, { width: 390, height: 844 }, true, term)
+    if (!empty) await page.keyboard.press('Tab')
     await page.keyboard.press('Tab')
     await page.keyboard.press('Enter')
     await page.evaluate(() => window.deny())
-    const url = 'https://victoraurelio.com/?keep=a&keep=b&projectSearch=CEP'
+    const url = `https://victoraurelio.com/?keep=a&keep=b&projectSearch=${term}`
     await expect(link).toHaveValue(url)
     const paint = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
     await page.setViewportSize({ width: 391, height: 844 })
@@ -1335,7 +1337,8 @@ for (const [locale, width] of [['pt', 1094], ['en', 844]]) {
     await page.keyboard.press('Tab')
     await expect(link).toBeFocused()
     await page.keyboard.press('Tab')
-    await expect(page.locator('#project-results .project-actions a').first()).toBeFocused()
+    if (empty) await expect(page.locator('.project-search-empty > button')).toBeFocused()
+    else await expect(page.locator('#project-results .project-actions a').first()).toBeFocused()
     await page.keyboard.press('Shift+Tab')
     await paint()
     await expect(link).toBeFocused()
