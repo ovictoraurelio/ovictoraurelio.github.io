@@ -9,6 +9,7 @@
 </template>
 
 <script>
+import { ref } from 'vue'
 import SiteHeader from './components/SiteHeader.vue'
 import Footer from './components/Footer.vue'
 import CookieConsent from './components/CookieConsent.vue'
@@ -16,6 +17,9 @@ import { trackPageView } from './services/tracking'
 
 export default {
   components: { SiteHeader, Footer, CookieConsent },
+  provide() {
+    return { hasContactDraft: ref(false) }
+  },
   watch: {
     async '$route.fullPath'() {
       await this.$nextTick()

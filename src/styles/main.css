@@ -1280,6 +1280,79 @@ summary::-webkit-details-marker {
   color: var(--ink);
   font-size: 40px;
 }
+@media (min-width: 601px) and (max-width: 1100px) {
+  /* Keep the existing gap outside main so it cannot anchor a late reply. */
+  #main-content:has(.contact-page):has(+ .site-footer + .cookie-consent-banner) {
+    margin-bottom: 80px;
+  }
+  #main-content:has(.contact-page .form-status):has(+ .site-footer + .cookie-consent-banner) {
+    margin-bottom: 12px;
+  }
+  #main-content:has(+ .site-footer + .cookie-consent-banner) .contact-layout {
+    padding-bottom: 0;
+  }
+  /* Leave the footer above the notice, including when reached by Tab. */
+  #main-content:has(.contact-page) ~ .cookie-consent-banner {
+    position: sticky;
+    /* Keep the same clearance above the notice with a 20px instead of 8px inset. */
+    max-height: calc(50vh - 44px);
+    overflow: auto;
+    margin: 0 20px 20px;
+  }
+  #main-content:has(.contact-page) + .site-footer:has(+ .cookie-consent-banner) a {
+    scroll-margin-bottom: calc(50vh - 16px);
+  }
+  @supports selector(:has(*)) {
+    /* Use 68px of the gap and 12px of the form padding. Larger text can grow. */
+    .contact-layout:has(.form-status) {
+      padding-bottom: 12px;
+    }
+    .contact-layout .form-status {
+      display: grid;
+      align-items: center;
+      min-height: 72px;
+      padding: 8px 12px;
+      margin-block: 8px -12px;
+      line-height: 1.5;
+    }
+  }
+}
+@media (min-width: 601px) and (max-width: 1100px) and (max-height: 440px) {
+  #main-content:has(.contact-page) ~ .cookie-consent-banner {
+    display: grid;
+    grid-template-columns: 1fr 36%;
+    gap: 4px 12px;
+    width: calc(100% - 40px);
+    padding: 10px 48px 10px 14px;
+    bottom: 8px;
+    max-height: calc(50vh - 32px);
+    margin-bottom: 8px;
+  }
+  #main-content:has(.contact-page) ~ .cookie-consent-banner p {
+    margin: 0;
+  }
+  #main-content:has(.contact-page) ~ .cookie-consent-banner .cookie-actions {
+    grid-area: 1 / 2 / 3;
+    margin: 0;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  #main-content:has(.contact-page) ~ .cookie-consent-banner .text-link {
+    flex: 1;
+  }
+}
+@media (min-width: 1101px) {
+  @supports selector(:has(*)) {
+    /* One line at 12px uses 60px of the existing 80px gap. Let larger text grow. */
+    .contact-layout:has(.form-status) {
+      padding-bottom: 20px;
+    }
+    .contact-layout .form-status {
+      margin-top: 12px;
+      line-height: 1.666667;
+    }
+  }
+}
 @media (min-width: 1450px) {
   .site-shell {
     width: min(1200px, calc(100% - 120px));
@@ -1332,6 +1405,11 @@ summary::-webkit-details-marker {
   }
   .contact-layout {
     gap: 50px;
+  }
+  .form-submit {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 14px;
   }
   .skill-grid {
     gap: 20px;
@@ -1511,11 +1589,6 @@ summary::-webkit-details-marker {
   .form-row {
     grid-template-columns: 1fr;
     gap: 0;
-  }
-  .form-submit {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 14px;
   }
   .calendar-layout {
     grid-template-columns: 270px minmax(0, 1fr);
@@ -1756,6 +1829,14 @@ summary::-webkit-details-marker {
     flex-wrap: wrap;
     gap: 16px;
   }
+  /* Reserve the notice's own height at the end of the contact page. */
+  #main-content:has(.contact-page) ~ .cookie-consent-banner {
+    position: sticky;
+    margin: 0 12px 12px;
+  }
+  #main-content:has(.contact-page) + .site-footer:has(+ .cookie-consent-banner) a {
+    scroll-margin-bottom: 50vh;
+  }
   .cookie-consent-banner {
     bottom: 12px;
     left: 12px;
@@ -1777,6 +1858,13 @@ summary::-webkit-details-marker {
     flex-direction: column-reverse;
     gap: 32px;
     padding-bottom: 56px;
+  }
+  /* Keep the empty gap outside main so a visible footer can anchor a late reply. */
+  #main-content:has(.contact-page):has(+ .site-footer + .cookie-consent-banner) {
+    margin-bottom: 56px;
+  }
+  #main-content:has(+ .site-footer + .cookie-consent-banner) .contact-layout {
+    padding-bottom: 0;
   }
   .contact-form {
     padding: 22px;

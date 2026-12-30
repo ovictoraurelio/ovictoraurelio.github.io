@@ -15,20 +15,19 @@
     <div class="cookie-actions">
       <button class="button button-small" type="button" @click="acceptCookies">
         {{ $t('cookies.accept') }}<AppIcon name="check" /></button
-      ><RouterLink class="text-link" to="/privacy">{{
-        $t('cookies.learnMore')
-      }}</RouterLink>
+      ><PrivacyLink class="text-link">{{ $t('cookies.learnMore') }}</PrivacyLink>
     </div>
   </aside>
 </template>
 
 <script>
+import PrivacyLink from './PrivacyLink.vue'
 import AppIcon from './AppIcon.vue'
 const COOKIE_NAME = 'cookiesAccepted'
 const COOKIE_MAX_AGE_SECONDS = 60 * 60 * 24 * 365
 
 export default {
-  components: { AppIcon },
+  components: { AppIcon, PrivacyLink },
   data: () => ({ showConsent: false }),
   mounted() {
     let dismissed = false

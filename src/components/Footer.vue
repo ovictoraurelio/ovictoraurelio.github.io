@@ -24,8 +24,8 @@
         <p>© {{ new Date().getFullYear() }} Victor Aurélio</p>
         <div>
           <RouterLink to="/contact">{{ $t('footer.links.contact') }}</RouterLink
-          ><RouterLink to="/terms">{{ $t('footer.terms') }}</RouterLink
-          ><RouterLink to="/privacy">{{ $t('footer.privacy') }}</RouterLink>
+          ><PrivacyLink terms>{{ $t('footer.terms') }}</PrivacyLink
+          ><PrivacyLink>{{ $t('footer.privacy') }}</PrivacyLink>
         </div>
       </div>
     </div>
@@ -33,7 +33,10 @@
 </template>
 
 <script>
+import PrivacyLink from './PrivacyLink.vue'
+
 export default {
+  components: { PrivacyLink },
   data: () => ({
     medias: [
       { name: 'LinkedIn', link: 'https://www.linkedin.com/in/ovictoraurelio/' },
