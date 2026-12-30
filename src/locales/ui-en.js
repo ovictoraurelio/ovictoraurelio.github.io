@@ -109,7 +109,7 @@ export default {
     details: 'Project details',
     copyLink: 'Copy project link',
     linkCopied: 'Link copied.',
-    copyFailed: 'Could not copy. Select the link below and copy it manually.',
+    copyFailed: 'Could not copy. Select the link and copy it manually.',
     manualLink: 'Project link for manual copying',
     copySearchLink: 'Copy search link',
     manualSearchLink: 'Search link for manual copying',
