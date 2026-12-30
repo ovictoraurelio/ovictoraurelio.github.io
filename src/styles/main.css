@@ -2016,6 +2016,33 @@ summary::-webkit-details-marker {
     gap: 18px;
   }
 }
+@media (min-width: 801px) {
+  .header-inner {
+    height: auto;
+    min-height: 86px;
+    padding-block: 7px 6px;
+  }
+  .main-nav {
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+  .main-nav a:not(.mobile-contact) {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    line-height: 1.5;
+    padding-block: 0;
+  }
+  .header-contact {
+    line-height: 1.2;
+  }
+  /* Reserve 112px above the notice, including the focus outline. */
+  .cookie-consent-banner {
+    max-height: max(120px, 100vh - 132px);
+    overflow: auto;
+    scroll-padding-block: 8px;
+  }
+}
 @media (max-width: 800px) {
   .current-role {
     gap: 24px;
