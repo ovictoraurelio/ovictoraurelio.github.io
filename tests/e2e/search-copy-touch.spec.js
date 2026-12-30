@@ -1316,3 +1316,44 @@ for (const [locale, width] of [['pt', 1094], ['en', 844]]) {
     expect(await page.evaluate(() => window.writes)).toEqual([url])
   })
 }
+
+for (const [locale, width] of [['pt', 1094], ['en', 844]]) {
+  test(`Shift+Tab do próximo link revela a instrução de cópia (${locale})`, async ({ page, baseURL }) => {
+    const { copy, link } = await prepareSearchCopy(page, baseURL, locale, { width: 390, height: 844 }, true)
+    await page.keyboard.press('Tab')
+    await page.keyboard.press('Tab')
+    await page.keyboard.press('Enter')
+    await page.evaluate(() => window.deny())
+    const url = 'https://victoraurelio.com/?keep=a&keep=b&projectSearch=CEP'
+    await expect(link).toHaveValue(url)
+    const paint = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+    await page.setViewportSize({ width: 391, height: 844 })
+    await paint()
+    await page.setViewportSize({ width, height: 390 })
+    await paint()
+    await expect(copy).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(link).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(page.locator('#project-results .project-actions a').first()).toBeFocused()
+    await page.keyboard.press('Shift+Tab')
+    await paint()
+    await expect(link).toBeFocused()
+    const result = await link.evaluate(field => {
+      const range = document.createRange()
+      range.selectNodeContents(document.querySelector('.search-copy-status'))
+      const style = getComputedStyle(field)
+      return {
+        textTop: range.getBoundingClientRect().top,
+        header: document.querySelector('header').getBoundingClientRect().bottom,
+        ringBottom: field.getBoundingClientRect().bottom + parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset),
+        notice: document.querySelector('.cookie-consent-banner').getBoundingClientRect().top,
+        selected: field.value.slice(field.selectionStart, field.selectionEnd)
+      }
+    })
+    expect(result.textTop).toBeGreaterThanOrEqual(result.header)
+    expect(result.ringBottom).toBeLessThanOrEqual(result.notice)
+    expect(result.selected).toBe(url)
+    expect(await page.evaluate(() => window.writes)).toEqual([url])
+  })
+}

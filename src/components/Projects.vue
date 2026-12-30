@@ -662,15 +662,18 @@ export default {
       window.addEventListener('pointercancel', release, options)
       window.addEventListener('blur', () => press.abort(), { signal: press.signal })
     },
-    selectSearchLink({ currentTarget: field, type, pointerType, relatedTarget }) {
+    selectSearchLink({ currentTarget: field, type, pointerType, relatedTarget, sourceCapabilities }) {
       // A click can follow mouseup even after the user selected part of the URL.
       if (pointerType !== 'mouse' || !this.copyFeedback.dragged || field.selectionStart === field.selectionEnd)
         field.select()
       this.searchLinkAnchor?.controller.abort()
       // A mouse press focuses the field before the selection gesture ends.
       if (type === 'focus' && this.searchLinkPress) return
+      // Only extend the keyboard return when the browser reports a non-touch input device.
+      const returning = sourceCapabilities?.firesTouchEvents === false &&
+        relatedTarget?.matches?.('#project-results > :first-child .project-actions > a:first-child')
       // Native focus scrolling can leave the instruction behind the header.
-      if (type === 'focus' && relatedTarget === this.$refs.copySearch &&
+      if (type === 'focus' && (relatedTarget === this.$refs.copySearch || returning) &&
         !this.copyFeedback.layout && window.innerWidth > window.innerHeight) {
         const notice = document.querySelector('.cookie-consent-banner')
         if (notice) {
