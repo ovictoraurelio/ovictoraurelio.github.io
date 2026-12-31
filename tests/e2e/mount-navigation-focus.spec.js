@@ -3,15 +3,18 @@ const { writeFileSync } = require('node:fs')
 
 const baseURL = process.env.PLAYWRIGHT_BASE_URL || 'http://127.0.0.1:4173'
 
-const prepare = async (browser, width, locale = 'pt-BR', path = '/') => {
+const prepare = async (browser, width, locale = 'pt-BR', path = '/', height = 900, reload = false, touch = false) => {
   const context = await browser.newContext({
-    viewport: { width, height: 900 },
+    viewport: { width, height },
+    hasTouch: touch,
+    isMobile: touch,
     locale,
     reducedMotion: 'reduce',
     serviceWorkers: 'block'
   })
   await context.addCookies([{ name: 'cookiesAccepted', value: 'true', url: baseURL }])
   await context.routeWebSocket('**/*', (socket) => socket.close())
+  let delay = !reload
   let release
   let held
   const gate = new Promise((resolve) => { release = resolve })
@@ -22,14 +25,21 @@ const prepare = async (browser, width, locale = 'pt-BR', path = '/') => {
     if (url.origin !== new URL(baseURL).origin || request.method() !== 'GET') {
       return route.abort()
     }
-    if (/^\/assets\/app\.[^/]+\.js$/.test(url.pathname) || url.pathname === '/src/main.js') {
+    if (delay && (/^\/assets\/app\.[^/]+\.js$/.test(url.pathname) || url.pathname === '/src/main.js')) {
       held()
       await gate
     }
     return route.continue()
   })
   const page = await context.newPage()
-  await page.goto(baseURL + path, { waitUntil: 'commit' })
+  if (reload) {
+    await page.goto(baseURL + path)
+    await expect(page.locator('header')).toHaveClass(/is-enhanced/)
+    delay = true
+    await page.reload({ waitUntil: 'commit' })
+  } else {
+    await page.goto(baseURL + path, { waitUntil: 'commit' })
+  }
   await requested
   await expect(page.locator('header')).toBeVisible()
   await expect(page.locator('.language-selector')).toBeHidden()
@@ -234,4 +244,226 @@ for (const insideNavigation of [true, false]) {
       await context.close()
     }
   })
+}
+
+const expectSkipFocus = async (page) => {
+  const skip = page.locator('.skip-link[href="#main-content"]')
+  await expect(skip).toBeFocused()
+  await expect(skip).toBeInViewport({ ratio: 1 })
+  expect(await skip.evaluate((link) => {
+    const box = link.getBoundingClientRect()
+    return link.matches(':focus-visible') &&
+      link.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2))
+  })).toBe(true)
+}
+
+for (const path of ['/', '/contact']) {
+  const first = path === '/' ? '.hero-actions .button' : '.contact-direct'
+  const second = path === '/' ? '.hero-actions .text-link' : '.meeting-note a'
+  for (const [width, height, locale] of [[320, 568, 'pt-BR'], [390, 844, 'en-US'], [1440, 900, 'pt-BR']]) {
+    for (const phase of ['before-enter', 'after-enter', 'after-tab']) {
+      test(`atalho de conteúdo em ${path} ${width}px ${phase}`, async ({ browser }) => {
+        const { context, page, release } = await prepare(browser, width, locale, path, height)
+        try {
+          const main = page.locator('#main-content')
+          await expect(page.locator('.skip-link')).toHaveCSS('position', 'fixed')
+          await page.keyboard.press('Tab')
+          await expectSkipFocus(page)
+          if (phase !== 'before-enter') {
+            await page.keyboard.press('Enter')
+            await expect(main).toBeFocused()
+            if (phase === 'after-tab') {
+              await page.keyboard.press('Tab')
+              await expect(page.locator(first)).toBeFocused()
+            }
+          }
+          release()
+          await page.waitForLoadState()
+          await expect(page.locator('header')).toHaveClass(/is-enhanced/)
+          await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+          if (phase === 'before-enter') {
+            await expectSkipFocus(page)
+            await page.keyboard.press('Enter')
+          }
+          await expect(page).toHaveURL(baseURL + path + '#main-content')
+          await expect(main).toBeInViewport()
+          if (phase === 'after-tab') {
+            await expect(page.locator(first)).toBeFocused()
+            await expect(page.locator(first)).toBeInViewport()
+          } else {
+            await expect(main).toBeFocused()
+            await expect.poll(() => main.evaluate(element => element.getBoundingClientRect().top)).toBe(0)
+          }
+          await page.keyboard.press('Tab')
+          await expect(page.locator(phase === 'after-tab' ? second : first)).toBeFocused()
+        } finally {
+          release()
+          await context.close()
+        }
+      })
+    }
+  }
+}
+
+for (const mode of ['direct', 'early-enter', 'advanced', 'no-controller']) {
+  test(`monta o site sem APIs opcionais no atalho de conteúdo: ${mode}`, async ({ browser }) => {
+    const path = mode === 'direct' ? '/#main-content' : '/contact'
+    const { context, page, release } = await prepare(browser, 390, 'pt-BR', path, 844)
+    const errors = []
+    page.on('pageerror', error => errors.push(error.message))
+    try {
+      // Simulate missing features while the real entry module is still held.
+      await page.evaluate((mode) => {
+        if (mode === 'no-controller') {
+          window.AbortController = undefined
+          return
+        }
+        const matches = Element.prototype.matches
+        Element.prototype.matches = function (selector) {
+          if (selector.includes(':is(')) throw new DOMException('Unsupported :is()', 'SyntaxError')
+          return matches.call(this, selector)
+        }
+      }, mode)
+      if (mode !== 'direct') {
+        await page.keyboard.press('Tab')
+        await expectSkipFocus(page)
+        if (mode !== 'no-controller') {
+          await page.keyboard.press('Enter')
+          await expect(page.locator('#main-content')).toBeFocused()
+          if (mode === 'advanced') await page.keyboard.press('Tab')
+        }
+      }
+      release()
+      await page.waitForLoadState()
+      expect(errors).toEqual([])
+      await expect(page.locator('header')).toHaveClass(/is-enhanced/)
+      if (mode === 'advanced') await expect(page.locator('.contact-direct')).toBeFocused()
+      if (mode === 'no-controller') await expectSkipFocus(page)
+      await page.getByRole('button', { name: 'English', exact: true }).click()
+      await expect(page.locator('html')).toHaveAttribute('lang', 'en')
+      await expect(page.locator('.skip-link')).toHaveText('Skip to content')
+      expect(errors).toEqual([])
+    } finally {
+      release()
+      await context.close()
+    }
+  })
+}
+
+for (const [path, width, height, locale] of [
+  ['/home?projectSearch=MATLAB#project-cep', 320, 568, 'en-US'],
+  ['/#project-cep', 1440, 900, 'pt-BR']
+]) {
+  for (const key of ['Enter', 'Tab']) {
+    test(`mantém a atuação após Voltar durante a montagem em ${width}px com ${key}`, async ({ browser }) => {
+      const { context, page, release } = await prepare(browser, width, locale, path, height, true)
+      try {
+        const work = page.locator('.hero-actions a[href="/#work"]')
+        await page.keyboard.press('Tab')
+        await expectSkipFocus(page)
+        await page.keyboard.press('Enter')
+        await expect(page.locator('#main-content')).toBeFocused()
+        await page.goBack({ waitUntil: 'commit' })
+        await expect(page).toHaveURL(baseURL + path)
+        await page.keyboard.press('Tab')
+        await page.keyboard.press('Tab')
+        await expect(work).toBeFocused()
+        const length = await page.evaluate(() => history.length)
+        release()
+        await page.waitForLoadState()
+        await expect(page.locator('header')).toHaveClass(/is-enhanced/)
+        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+        await expect(work).toBeFocused()
+        await expect(work).toBeInViewport({ ratio: 1 })
+        await expect(page).toHaveURL(baseURL + path)
+        expect(await page.evaluate(() => history.length)).toBe(length)
+        await page.keyboard.press(key)
+        if (key === 'Enter') {
+          await expect(page.locator('#work')).toBeFocused()
+          await expect(page).toHaveURL(/#work$/)
+          await page.keyboard.press('Tab')
+          await expect(page.locator('.current-role h3 a')).toBeFocused()
+        } else {
+          await expect(page.locator('.hero-socials a').first()).toBeFocused()
+        }
+      } finally {
+        release()
+        await context.close()
+      }
+    })
+  }
+}
+
+for (const search of ['', '?projectSearch=MATLAB']) {
+  for (const choice of ['deslizar', 'teclado', 'movimento', 'Shift antes', 'Shift depois', 'retomar', 'continuar gesto']) {
+    const swipe = choice !== 'teclado' && choice !== 'retomar'
+    test(`respeita a última escolha após Voltar: ${choice} ${search || 'sem filtro'}`, async ({ browser }) => {
+      const path = '/home' + search + '#project-cep'
+      const { context, page, release } = await prepare(browser, 320, 'en-US', path, 568, true, true)
+      try {
+        const work = page.locator('.hero-actions a[href="/#work"]')
+        await page.keyboard.press('Tab')
+        await expectSkipFocus(page)
+        await page.keyboard.press('Enter')
+        await expect(page.locator('#main-content')).toBeFocused()
+        await page.goBack({ waitUntil: 'commit' })
+        await expect(page).toHaveURL(baseURL + path)
+        await page.keyboard.press('Tab')
+        await page.keyboard.press('Tab')
+        await expect(work).toBeFocused()
+        await expect(work).toBeInViewport()
+        if (choice !== 'teclado') {
+          const client = await context.newCDPSession(page)
+          const { width, height } = page.viewportSize()
+          const touch = (type, fraction) => client.send('Input.dispatchTouchEvent', {
+            type,
+            touchPoints: fraction ? [{ x: width / 2, y: height * fraction }] : []
+          })
+          await page.evaluate(() => {
+            window.workRefocused = false
+            document.addEventListener('focusin', event => {
+              if (event.target.matches('.hero-actions a[href="/#work"]')) window.workRefocused = true
+            })
+          })
+          await touch('touchStart', 0.62)
+          if (choice === 'retomar') await touch('touchCancel')
+          if (choice === 'retomar' || choice === 'continuar gesto') {
+            await page.keyboard.press('Shift+Tab')
+            await expect(work).not.toBeFocused()
+            await page.keyboard.press('Tab')
+            await expect(work).toBeFocused()
+            await page.evaluate(() => { window.workRefocused = false })
+          }
+          if (choice === 'Shift antes') await page.keyboard.press('Shift')
+          if (swipe && choice !== 'deslizar') await touch('touchMove', 0.55)
+          if (choice === 'Shift depois') await page.keyboard.press('Shift')
+          release()
+          if (swipe) {
+            for (const y of [0.53, 0.44, 0.35, 0.25, 0.15]) await touch('touchMove', y)
+            await touch('touchEnd')
+          }
+        } else {
+          release()
+        }
+        await page.waitForLoadState()
+        await expect(page.locator('header')).toHaveClass(/is-enhanced/)
+        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+        await expect(page).toHaveURL(baseURL + path)
+        if (swipe) {
+          expect(await page.evaluate(() => window.workRefocused)).toBe(false)
+          await expect(work).not.toBeFocused()
+          if (!search) await expect(work).not.toBeInViewport()
+        } else {
+          await expect(work).toBeFocused()
+          await page.keyboard.press('Enter')
+          await expect(page.locator('#work')).toBeFocused()
+          await page.keyboard.press('Tab')
+          await expect(page.locator('.current-role h3 a')).toBeFocused()
+        }
+      } finally {
+        release()
+        await context.close()
+      }
+    })
+  }
 }

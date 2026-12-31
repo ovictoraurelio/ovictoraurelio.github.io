@@ -30,6 +30,30 @@
 
   <body>
     <div id="app"></div>
+    <script>
+      // A swipe can start on the static page before the entry module loads.
+      ;(function () {
+        const work = document.querySelector('.hero-actions a[href="/#work"]')
+        if (!work) return
+        function rememberTouch() {
+          if (document.activeElement === work) work.dataset.touched = 'true'
+        }
+        function resumeKeyboard(event) {
+          if (event.key === 'Tab' && !event.defaultPrevented && document.activeElement !== work) {
+            delete work.dataset.touched
+          }
+        }
+        document.addEventListener('touchstart', rememberTouch, { passive: true })
+        document.addEventListener('touchmove', rememberTouch, { passive: true })
+        document.addEventListener('keydown', resumeKeyboard)
+        document.addEventListener('DOMContentLoaded', function cleanup() {
+          document.removeEventListener('touchstart', rememberTouch)
+          document.removeEventListener('touchmove', rememberTouch)
+          document.removeEventListener('keydown', resumeKeyboard)
+          document.removeEventListener('DOMContentLoaded', cleanup)
+        })
+      })()
+    </script>
     <script type="module" src="/src/main.js"></script>
   </body>
 </html>
