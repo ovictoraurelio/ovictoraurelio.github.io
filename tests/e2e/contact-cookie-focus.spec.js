@@ -53,3 +53,63 @@ for (const locale of ['pt-BR', 'en-US']) {
     })
   }
 }
+
+for (const locale of ['pt-BR', 'en-US']) {
+  test(`primeira linha acima do aviso após corrigir o telefone em ${locale}`, async ({ browser, baseURL }) => {
+    const context = await browser.newContext({
+      locale, viewport: { width: 600, height: 441 }, serviceWorkers: 'block'
+    })
+    try {
+      await context.routeWebSocket('**/*', socket => socket.close())
+      await context.route('**/*', route => {
+        const request = route.request()
+        return new URL(request.url()).origin === new URL(baseURL).origin && request.method() === 'GET'
+          ? route.continue()
+          : route.abort()
+      })
+      const page = await context.newPage()
+      await page.goto(new URL('/contact', baseURL).href)
+      await expect(page.locator('.cookie-consent-banner')).toBeVisible()
+      await page.addStyleTag({
+        content: '.contact-form *, .cookie-consent-banner * { font-size: 28px !important }'
+      })
+      for (let i = 0; i < 15 && !await page.locator('#name:focus').count(); i++) {
+        await page.keyboard.press('Tab')
+      }
+      await expect(page.locator('#name')).toBeFocused()
+      for (const value of ['Demo', '  ', 'x@example.invalid', 'I']) {
+        await page.keyboard.insertText(value)
+        await page.keyboard.press('Tab')
+      }
+      await page.keyboard.press('Enter')
+      await expect(page.locator('#phone')).toBeFocused()
+      await expect(page.locator('#field-error')).toHaveAttribute('role', 'alert')
+      await page.keyboard.press('Backspace')
+      await page.keyboard.press('Backspace')
+      await page.keyboard.insertText('5550100')
+      await page.keyboard.press('Tab')
+      await page.keyboard.press('Tab')
+      const message = page.locator('#message')
+      await expect(message).toBeFocused()
+      await page.keyboard.insertText('i')
+      await expect(message).toHaveValue('Ii')
+      await expect.poll(() => message.evaluate(el => {
+        const rect = el.getBoundingClientRect()
+        const style = getComputedStyle(el)
+        const y = rect.top + el.clientTop + parseFloat(style.paddingTop) - el.scrollTop
+        const line = parseFloat(style.lineHeight)
+        const x = rect.left + el.clientLeft + parseFloat(style.paddingLeft)
+        const ctx = document.createElement('canvas').getContext('2d')
+        ctx.font = style.font
+        return document.activeElement === el && el.selectionStart === 2 &&
+          y >= document.querySelector('.site-header').getBoundingClientRect().bottom &&
+          y + line <= document.querySelector('.cookie-consent-banner').getBoundingClientRect().top &&
+          ['', 'I', 'Ii'].every(text => document.elementFromPoint(
+            x + ctx.measureText(text).width + 0.5, y + line / 2
+          ) === el)
+      })).toBe(true)
+    } finally {
+      await context.close()
+    }
+  })
+}

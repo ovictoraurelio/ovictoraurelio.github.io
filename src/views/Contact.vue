@@ -307,7 +307,7 @@ export default {
     revealControl({ target }) {
       // Measure after the browser has scrolled the newly focused control.
       requestAnimationFrame(() => {
-        if (!hasVisibleFocus(target)) return
+        if (document.activeElement !== target || !hasVisibleFocus(target)) return
         this.scrollAboveNotice(target)
         // Preserve the link only until the visitor scrolls away from it.
         if (this.isSubmitting && target.matches('.form-submit a')) {
@@ -325,7 +325,21 @@ export default {
       const header = document.querySelector('.site-header')
       const top = header?.getBoundingClientRect().bottom || 0
       const label = target.labels?.[0] || target
-      const above = label.getBoundingClientRect().top - top - 8
+      const labelTop = label.getBoundingClientRect().top
+      if (target.matches('input, textarea')) {
+        const style = getComputedStyle(target)
+        const line = parseFloat(style.lineHeight)
+        const start = control.top + target.clientTop + parseFloat(style.paddingTop)
+        const space = banner.top - top
+        // If the label and first line cannot fit together, keep the writing visible.
+        if (space >= line && start + line - labelTop > space) {
+          if (start < top || start + line > banner.top) {
+            window.scrollBy(0, start - top - (space - line) / 2)
+          }
+          return
+        }
+      }
+      const above = labelTop - top - 8
       const below = control.bottom + 8 - banner.top
       if (above < 0) window.scrollBy(0, above)
       else if (below > 0) window.scrollBy(0, Math.min(above, below))
