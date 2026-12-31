@@ -137,6 +137,14 @@ const sanitizeUrl = (value) => {
   }
 }
 
+const isLinkInView = (link) => {
+  const { left, width, top, bottom } = link.getBoundingClientRect()
+  const x = left + width / 2
+  return [top + 1, bottom - 1].every((y) =>
+    link.contains(document.elementFromPoint(x, y))
+  )
+}
+
 const preserveSkipFocus = (active) => {
   if (!active || !document.hasFocus()) return
   const skipSelector = 'a.skip-link[href="#main-content"]'
@@ -144,7 +152,13 @@ const preserveSkipFocus = (active) => {
   const skip = active.matches(skipSelector)
   const continuation =
     location.hash === '#main-content' && active.matches(links)
-  if (!skip && !continuation) return
+  // Back restores the previous URL even when Tab continues in the hero.
+  const work =
+    !continuation &&
+    active.matches('#main-content .hero-actions a[href="/#work"]') &&
+    !active.hasAttribute('data-touched') &&
+    isLinkInView(active)
+  if (!skip && !continuation && !work) return
 
   // The browser can refocus the fragment after replacing the static document.
   const url = location.href
@@ -161,7 +175,7 @@ const preserveSkipFocus = (active) => {
   window.addEventListener('pointerdown', cancel, true)
   window.addEventListener('wheel', cancel, true)
   window.addEventListener('blur', cancel)
-  requestAnimationFrame(() => {
+  const restore = () => {
     if (cancelled) return
     cancel()
     const current = document.activeElement
@@ -185,8 +199,19 @@ const preserveSkipFocus = (active) => {
       : Array.from(document.querySelectorAll(links)).find(
           (link) => link.href === active.href
         )
-    target?.focus({ preventScroll: skip })
-  })
+    target?.focus({ preventScroll: skip || work })
+    if (
+      work &&
+      target &&
+      document.activeElement === target &&
+      !isLinkInView(target)
+    ) {
+      target.scrollIntoView({ block: 'center', behavior: 'instant' })
+    }
+  }
+  // Project permalinks can reposition the document in the first frame.
+  if (work) requestAnimationFrame(() => requestAnimationFrame(restore))
+  else requestAnimationFrame(restore)
   return cancel
 }
 
