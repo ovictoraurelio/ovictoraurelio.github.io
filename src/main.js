@@ -143,6 +143,9 @@ const globalState = reactive({
 
 const preserveNavigationFocusOnMount = (app, isClient) => {
   let pending = null
+  // A client render may replace the focused static element before mounted().
+  let searchArrival = null
+  app.provide('getSearchArrival', () => searchArrival)
   app.provide('takeNavigationMountFocus', () => {
     const request = pending
     pending = null
@@ -153,7 +156,17 @@ const preserveNavigationFocusOnMount = (app, isClient) => {
   const mount = app.mount
   app.mount = (...args) => {
     app.mount = mount
+    const entry = document.querySelector('script[data-search-arrival]')
+    const controller = entry?.controller
+    entry?.remove()
     const active = document.activeElement
+    if (
+      controller &&
+      active === document.body &&
+      window.scrollY === 0 &&
+      performance.getEntriesByType('navigation')[0]?.type !== 'back_forward'
+    )
+      searchArrival = controller.signal
     const selector = [
       '.brand',
       '.main-nav a[href="/#about"]',
@@ -176,6 +189,9 @@ const preserveNavigationFocusOnMount = (app, isClient) => {
       return mount(...args)
     } finally {
       pending = null
+      searchArrival = null
+      // The catalog schedules its arrival during mount. Observe until that frame.
+      if (controller) requestAnimationFrame(() => controller.abort())
     }
   }
 }

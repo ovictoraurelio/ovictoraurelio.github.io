@@ -147,6 +147,32 @@ for (const locale of ['pt', 'en']) {
     await expect(page.locator('.project-card')).toHaveCount(0)
   })
 
+  test(`busca com projeto filtrado chega ao campo e ao resultado sem tomar foco (${locale})`, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.addInitScript(value => localStorage.setItem('preferredLocale', value), locale)
+    const target = '/home?keep=one&keep=two&projectSearch=MATLAB#project-cep'
+    await page.goto(target)
+    for (const phase of ['entry', 'reload']) {
+      if (phase === 'reload') await page.reload()
+      await expect(page.getByRole('searchbox')).toHaveValue('MATLAB')
+      await expect(page.locator('.project-card h3')).toHaveText('Energia Consumida')
+      await expect(page.locator('#project-cep')).toHaveCount(0)
+      await expect(page.locator('.cookie-consent-banner')).toBeVisible()
+      await expect.poll(() => page.evaluate(() => {
+        const top = document.querySelector('.site-header').getBoundingClientRect().bottom
+        const bottom = document.querySelector('.cookie-consent-banner').getBoundingClientRect().top
+        return ['.project-search label', '#project-search', '.project-card h3'].every(selector => {
+          const box = document.querySelector(selector).getBoundingClientRect()
+          return box.top >= top && box.bottom <= bottom
+        })
+      })).toBe(true)
+      await expect(page).toHaveURL(baseURL + target)
+      expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true)
+      await page.keyboard.press('Tab')
+      await expect(page.locator('.skip-link')).toBeFocused()
+    }
+  })
+
   test(`link composto, idioma e precedência do link individual (${locale})`, async ({ page }) => {
     await prepare(page, locale)
     await page.goto('/home?ref=composed&projectSearch=MATLAB#project-energia-consumida')
@@ -350,4 +376,41 @@ for (const locale of ['pt', 'en']) {
       await expect(page.getByRole('textbox', { name: labels[locale].manual })).toHaveValue('https://victoraurelio.com/?projectSearch=CEP#projects')
     })
   }
+}
+
+for (const input of ['wheel', 'keyboard']) {
+  test(`respeita a volta ao topo por ${input} antes da montagem da busca`, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    let release
+    const gate = new Promise(resolve => { release = resolve })
+    await page.route(/\/(assets\/app\.[^/]+|src\/main)\.js$/, async route => {
+      if (new URL(route.request().url()).origin !== new URL(baseURL).origin)
+        return route.abort()
+      await gate
+      return route.continue()
+    })
+    const target = '/home?projectSearch=MATLAB#project-cep'
+    try {
+      await page.goto(target, { waitUntil: 'commit' })
+      await expect(page.locator('h1')).toBeVisible()
+      await expect(page.locator('.language-selector')).toBeHidden()
+      if (input === 'wheel') await page.mouse.wheel(0, 460)
+      else await page.keyboard.press('PageDown')
+      await page.waitForFunction(() => window.scrollY > 0)
+      if (input === 'wheel') await page.mouse.wheel(0, -550)
+      else await page.keyboard.press('Home')
+      await page.waitForFunction(() => window.scrollY === 0)
+    } finally {
+      release()
+    }
+    await page.waitForLoadState('load')
+    await expect(page.getByRole('searchbox')).toHaveValue('MATLAB')
+    await expect(page.locator('.project-card h3')).toHaveText('Energia Consumida')
+    await expect(page.locator('#project-cep')).toHaveCount(0)
+    await page.evaluate(() => new Promise(resolve =>
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+    ))
+    expect(await page.evaluate(() => window.scrollY)).toBe(0)
+    await expect(page).toHaveURL(baseURL + target)
+  })
 }

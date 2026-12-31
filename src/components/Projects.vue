@@ -11,7 +11,7 @@
         </div>
         <p>{{ $t('ui.projects.intro') }}</p>
       </div>
-      <div class="project-search">
+      <div ref="searchPanel" class="project-search">
         <label for="project-search">{{ $t('ui.projects.search') }}</label>
         <p id="project-search-hint">{{ $t('ui.projects.searchHint') }}</p>
         <div class="project-search-controls">
@@ -236,6 +236,7 @@ const normalizeSearch = (text) =>
 
 export default {
   components: { AppIcon },
+  inject: ['getSearchArrival'],
   data: () => ({
     expandedItems: new Set(),
     showAll: false,
@@ -371,6 +372,26 @@ export default {
         )
       ) {
         this.expandedItems.delete(project.projectId)
+        const arrival = this.getSearchArrival()
+        if (arrival && !arrival.aborted) {
+          const query = this.searchQuery
+          this.permalinkFrame = requestAnimationFrame(() => {
+            if (
+              arrival.aborted ||
+              this.searchQuery !== query ||
+              document.activeElement !== document.body ||
+              window.scrollY !== 0
+            )
+              return
+            const header = document.querySelector('.site-header')
+            const panel = this.$refs.searchPanel.getBoundingClientRect()
+            window.scrollBy({
+              top:
+                Math.floor(panel.top) - (header?.getBoundingClientRect().bottom ?? 0),
+              behavior: 'instant'
+            })
+          })
+        }
         return
       }
       if (!preserveSearch) this.searchQuery = ''
