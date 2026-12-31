@@ -414,3 +414,127 @@ for (const input of ['wheel', 'keyboard']) {
     await expect(page).toHaveURL(baseURL + target)
   })
 }
+
+for (const choice of ['restaurar', 'rolar', 'voltar ao topo', 'navegar e voltar']) {
+  test('recarga com projeto excluído respeita a escolha de ' + choice, async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 568 })
+    const target = '/home?projectSearch=MATLAB#project-cep'
+    const settle = () => page.evaluate(() => new Promise(resolve =>
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+    ))
+    await page.goto(target)
+    await expect(page.getByRole('searchbox')).toBeInViewport()
+    await settle()
+    const saved = await page.evaluate(() => scrollY)
+    expect(saved).toBeGreaterThan(360)
+
+    let release
+    const gate = new Promise(resolve => { release = resolve })
+    await page.route(/\/(assets\/app\.[^/]+|src\/main)\.js$/, async route => {
+      await gate
+      await route.fallback()
+    })
+    let expected = saved
+    try {
+      await page.reload({ waitUntil: 'commit' })
+      await expect(page.locator('h1')).toBeVisible()
+      await expect(page.locator('.language-selector')).toBeHidden()
+      expect(await page.evaluate(() => history.state.scroll.top)).toBe(saved)
+      if (choice !== 'restaurar') {
+        await page.mouse.wheel(0, 360)
+        await page.waitForFunction(() => scrollY > 0)
+        if (choice === 'voltar ao topo') {
+          await page.keyboard.press('Home')
+          await page.waitForFunction(() => scrollY === 0)
+        }
+        await settle()
+        expected = await page.evaluate(() => scrollY)
+        expect(expected).toBeLessThan(saved)
+        if (choice === 'navegar e voltar') {
+          await page.evaluate(() => { location.hash = '#about' })
+          await page.waitForFunction(() => location.hash === '#about')
+          await settle()
+          await page.evaluate(() => history.back())
+          await page.waitForFunction(() => location.hash === '#project-cep')
+          await settle()
+          expected = saved
+        }
+      }
+    } finally {
+      release()
+    }
+    await page.waitForLoadState()
+    await expect(page.getByRole('searchbox')).toHaveValue('MATLAB')
+    await expect(page.locator('#project-cep')).toHaveCount(0)
+    await expect(page.locator('.project-card h3')).toHaveText('Energia Consumida')
+    await settle()
+    await expect(page).toHaveURL(baseURL + target)
+    expect(await page.evaluate(() => scrollY)).toBe(expected)
+  })
+}
+
+for (const destination of ['atalho', 'sobre']) {
+  for (const scroll of [false, true]) {
+    test('Voltar antes da montagem via ' + destination + (scroll ? ' com nova rolagem' : ' sem nova rolagem'), async ({ page }) => {
+      const sameDocument = destination === 'atalho'
+      await page.setViewportSize(sameDocument ? { width: 320, height: 568 } : { width: 1440, height: 900 })
+      const url = baseURL + '/home?projectSearch=MATLAB#project-cep'
+      const settle = () => page.evaluate(() => new Promise(resolve =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+      ))
+      await page.goto(url)
+      await expect(page.getByRole('searchbox')).toBeInViewport()
+      await settle()
+      const saved = await page.evaluate(() => scrollY)
+      expect(saved).toBeGreaterThan(360)
+      let release
+      const gate = new Promise(resolve => { release = resolve })
+      await page.route(/\/(assets\/app\.[^/]+|src\/main)\.js$/, async route => {
+        await gate
+        await route.fallback()
+      })
+      let expected = saved
+      try {
+        await page.reload({ waitUntil: 'commit' })
+        await expect(page.locator('h1')).toBeVisible()
+        const origin = await page.evaluate(() => performance.timeOrigin)
+        await page.keyboard.press('Tab')
+        await expect(page.locator('.skip-link')).toBeFocused()
+        if (!sameDocument) {
+          const about = page.locator('.main-nav a[href="/#about"]')
+          for (let n = 0; n < 12 && !await about.evaluate(el => el === document.activeElement); n++)
+            await page.keyboard.press('Tab')
+          await expect(about).toBeFocused()
+        }
+        await page.keyboard.press('Enter')
+        await page.waitForURL(sameDocument ? '**#main-content' : baseURL + '/#about', { waitUntil: 'commit' })
+        await expect(page.locator('h1')).toBeVisible()
+        await settle()
+        await page.goBack({ waitUntil: 'commit' })
+        await expect(page).toHaveURL(url)
+        await expect(page.locator('h1')).toBeVisible()
+        await expect(page.locator('.language-selector')).toBeHidden()
+        await settle()
+        expect(await page.evaluate(() => performance.timeOrigin) === origin).toBe(sameDocument)
+        expect(await page.evaluate(() => history.state.scroll.top)).toBe(saved)
+        if (scroll) {
+          const y = await page.evaluate(() => scrollY)
+          await page.mouse.wheel(0, 360)
+          await page.waitForFunction(previous => scrollY > previous, y)
+          await settle()
+          expected = await page.evaluate(() => scrollY)
+          expect(expected).toBeLessThan(saved)
+        }
+      } finally {
+        release()
+      }
+      await page.waitForLoadState()
+      await expect(page.getByRole('searchbox')).toHaveValue('MATLAB')
+      await expect(page.locator('#project-cep')).toHaveCount(0)
+      await expect(page.locator('.project-card h3')).toHaveText('Energia Consumida')
+      await settle()
+      await expect(page).toHaveURL(url)
+      expect(await page.evaluate(() => scrollY)).toBe(expected)
+    })
+  }
+}

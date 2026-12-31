@@ -1,3 +1,4 @@
+import { START_LOCATION } from 'vue-router'
 import { ViteSSG } from 'vite-ssg'
 import { createI18n } from 'vue-i18n'
 import { reactive, ref, watch } from 'vue'
@@ -141,11 +142,18 @@ const globalState = reactive({
   openSite: false
 })
 
+let skipSearchRestore = false
+
 const preserveNavigationFocusOnMount = (app, isClient) => {
   let pending = null
   // A client render may replace the focused static element before mounted().
   let searchArrival = null
-  app.provide('getSearchArrival', () => searchArrival)
+  let interruptedRestore = false
+  app.provide('getSearchArrival', () => {
+    // Only the catalog can confirm that the search excluded the linked project.
+    if (interruptedRestore) skipSearchRestore = true
+    return searchArrival
+  })
   app.provide('takeNavigationMountFocus', () => {
     const request = pending
     pending = null
@@ -159,6 +167,10 @@ const preserveNavigationFocusOnMount = (app, isClient) => {
     const entry = document.querySelector('script[data-search-arrival]')
     const controller = entry?.controller
     entry?.remove()
+    if (entry?.interrupted !== undefined && !controller.signal.aborted) {
+      interruptedRestore = entry.interrupted
+      controller.abort()
+    }
     const active = document.activeElement
     if (
       controller &&
@@ -190,6 +202,7 @@ const preserveNavigationFocusOnMount = (app, isClient) => {
     } finally {
       pending = null
       searchArrival = null
+      interruptedRestore = false
       // The catalog schedules its arrival during mount. Observe until that frame.
       if (controller) requestAnimationFrame(() => controller.abort())
     }
@@ -201,6 +214,10 @@ export const createApp = ViteSSG(
   {
     routes,
     scrollBehavior(to, from, savedPosition) {
+      if (from === START_LOCATION && skipSearchRestore) {
+        skipSearchRestore = false
+        return false
+      }
       if (savedPosition) return savedPosition
       return to.hash ? { el: to.hash, top: 110 } : { top: 0 }
     }

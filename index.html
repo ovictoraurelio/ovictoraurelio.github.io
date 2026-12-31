@@ -40,8 +40,16 @@
         const controller = new AbortController()
         entry.controller = controller
         const options = { capture: true, passive: true, signal: controller.signal }
+        const restoring = ['reload', 'back_forward'].includes(
+          performance.getEntriesByType('navigation')[0]?.type
+        )
         const cancel = (event) => {
           if (event.type === 'keydown' && event.getModifierState(event.key)) return
+          // Navigation supersedes earlier input, but the visitor can act again.
+          if (restoring && entry.isConnected && event.type !== 'pagehide') {
+            entry.interrupted = event.type !== 'popstate' && event.type !== 'hashchange'
+            return
+          }
           controller.abort()
         }
         for (const type of ['wheel', 'pointerdown', 'keydown', 'popstate', 'hashchange']) {
